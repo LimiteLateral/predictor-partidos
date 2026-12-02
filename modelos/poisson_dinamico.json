@@ -8,6 +8,7 @@
   "ataque_ascendido": -0.2505403772668464,
   "defensa_ascendido": -0.19679945694659898,
   "temporadas_entrena": 5,
+  "configuracion": "5",
   "mu_liga": {
     "D1": 0.4113,
     "E0": 0.334,

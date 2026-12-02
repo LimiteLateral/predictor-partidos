@@ -13,6 +13,9 @@ Grupos (ver el planteamiento, sección M3):
 - Fuerza acumulada: Elo antes del partido.
 - Descanso: días desde el último partido de liga.
 - Diferencias local − visita, liga (una columna por liga) y marca de ascendido.
+- Pi-ratings (Constantinou y Fenton, 2013), opcionales: rating de local del local,
+  rating de visita de la visita y diferencia de goles esperada. Se prueban en el
+  estudio del notebook 05 y entran solo si la regla de decisión las acepta.
 
 Si el último partido del equipo es de hace más de 300 días (un ascendido que
 vuelve), la forma corta y el último partido quedan vacíos y se imputan.
@@ -22,7 +25,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import config
+from . import config, pi_ratings
 
 DIAS_FORMA_LARGA = 182
 DIAS_MAX_FORMA = 300
@@ -122,8 +125,12 @@ def _tabla(p: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(filas, columns=["partido_id", "lado", "posicion", "jornada"])
 
 
+COLUMNAS_PI = ["pi_casa_l", "pi_fuera_v", "pi_dif"]
+
+
 def construir(p: pd.DataFrame, elo: pd.DataFrame, ns=(5, 9)) -> pd.DataFrame:
     """Tabla ancha: una fila por partido con variables de local (_l), visita (_v) y diferencias."""
+    pi = pi_ratings.pi_historico(p)
     largo = _largo(p, elo)
     hist = _historial(largo, ns)
     largo = pd.concat([largo, hist], axis=1)
@@ -141,21 +148,23 @@ def construir(p: pd.DataFrame, elo: pd.DataFrame, ns=(5, 9)) -> pd.DataFrame:
     X["dif_elo"] = X["elo_l"] - X["elo_v"]
     for liga in config.LIGAS:
         X[f"liga_{liga}"] = (X["liga"] == liga).astype(float)
+    X = X.join(pi.set_index(p.loc[pi.index, "partido_id"].to_numpy()))
     return X.reset_index()
 
 
-def columnas(n: int) -> list[str]:
-    """Variables del modelo con forma corta de n partidos."""
+def columnas(n: int, pi: bool = False) -> list[str]:
+    """Variables del modelo con forma corta de n partidos (y pi-ratings si ``pi``)."""
     base = []
     for g, cols in GRUPOS_BASE.items():
         for c in cols:
             nombre = c.format(n=n)
             base += [f"{nombre}_l", f"{nombre}_v"]
     base = list(dict.fromkeys(base))
-    return base + [f"dif_ppg{n}", "dif_victorias_6m", "dif_posicion", "dif_elo"] + [f"liga_{l}" for l in config.LIGAS]
+    extra = COLUMNAS_PI if pi else []
+    return base + [f"dif_ppg{n}", "dif_victorias_6m", "dif_posicion", "dif_elo"] + [f"liga_{l}" for l in config.LIGAS] + extra
 
 
-def grupos(n: int) -> dict[str, list[str]]:
+def grupos(n: int, pi: bool = False) -> dict[str, list[str]]:
     """Grupos para la importancia por permutación agrupada."""
     out = {}
     for g, cols in GRUPOS_BASE.items():
@@ -165,4 +174,6 @@ def grupos(n: int) -> dict[str, list[str]]:
     out["tabla"] += ["dif_posicion"]
     out["elo"] += ["dif_elo"]
     out["liga"] = [f"liga_{l}" for l in config.LIGAS]
+    if pi:
+        out["pi_ratings"] = list(COLUMNAS_PI)
     return out

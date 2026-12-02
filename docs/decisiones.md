@@ -62,9 +62,9 @@ Cada decisión puede abrirse como un *issue* de GitHub (título = encabezado, cu
 
 ## D14 · Calibración del bosque: se compara con no calibrar (26/11/2026, ajustada el 02/12/2026)
 - **Plan original:** `CalibratedClassifierCV(FrozenEstimator(bosque))` con una temporada no vista, porque un bosque promedia muchos árboles y casi nunca predice probabilidades cercanas a 0 o 1 (Niculescu-Mizil y Caruana, 2005).
-- **Ajuste:** la elección incluye no calibrar y usar esa temporada para entrenar. Medido en 2023/24, sin mirar la validación: sin calibrar 0,9787 de log-loss, sigmoide 0,9801, isotónica 1,0000.
+- **Ajuste:** la elección incluye no calibrar y usar esa temporada para entrenar. Medido en 2023/24, sin mirar la validación: con 3 temporadas (v1.0), sin calibrar 0,9787 de log-loss, sigmoide 0,9801, isotónica 1,0000; con 10 temporadas (v1.1), sin calibrar 0,9747, sigmoide 0,9778, isotónica 1,0193.
 - **Decisión:** el bosque final no se calibra. Con hojas de al menos 200 partidos sus probabilidades ya son suaves, y calibrar con una sola temporada (1.752 partidos) agrega ruido.
-- **Búsqueda:** una primera grilla dejó el óptimo en el borde (hojas de 200); se amplió a 300 y 500. Con el tope de 5 temporadas quedó `max_features = 0,33`, hojas de 200, forma corta de 9 partidos y 3 temporadas de entrenamiento (`reportes/rf_busqueda.csv`, `reportes/rf_amplitud.csv`).
+- **Búsqueda:** una primera grilla dejó el óptimo en el borde (hojas de 200); se amplió a 300 y 500. Con ventanas de 5 temporadas quedó `max_features = 0,33`, hojas de 200 y forma corta de 9 partidos (`reportes/rf_busqueda.csv`). La v1.0 entrenaba con 3 temporadas; la v1.1, con 10 (D18). Los hiperparámetros no se volvieron a buscar con 10 temporadas, para no sumar otra selección sobre los mismos datos.
 
 ## D15 · Notebooks para el pipeline y funciones en un paquete (02/12/2026)
 - **Decisión:** cada etapa es un notebook numerado con resultados ejecutados; las funciones viven en `predictor/` porque las comparten los notebooks, las pruebas y la app de Streamlit. `run_pipeline.py` ejecuta todo en orden.
@@ -73,8 +73,27 @@ Cada decisión puede abrirse como un *issue* de GitHub (título = encabezado, cu
 - **Decisión:** la LSTM elige la GPU si existe (`torch.cuda.is_available()`), procesa en lote los partidos de cada ventana y fija el determinismo. El Random Forest de scikit-learn corre en CPU con todos los núcleos.
 - **Medición:** en CPU de 2 núcleos, una época de la LSTM toma unos 2 segundos, así que la GPU es opcional en este tamaño de datos.
 
-## D17 · Amplitud hacia atrás: tope de 5 temporadas, elegida por modelo (02/12/2026)
+## D17 · Amplitud hacia atrás: tope de 5 temporadas, elegida por modelo (02/12/2026; reemplazada por D18)
 - **Contexto:** los datos muy antiguos pueden no ayudar a pronosticar, porque el fútbol cambia: la ventaja de local cae con los años (notebook 03) y los planteles se renuevan. Decisión del equipo: a lo más 5 temporadas hacia atrás, y cada modelo puede usar una amplitud distinta.
 - **Decisión 1:** cada modelo estima sus parámetros con 3 o 5 temporadas, y elige por separado sin mirar la prueba: M1 y M2 con la NLL de 2024/25; M3 con los pliegues 2020/21–2022/23; el Elo elige K y la ventaja de local con 2019/20–2023/24. El Dixon–Coles estático usa 3 temporadas, y el de pesos descuenta la historia con una vida media de 347 días.
 - **Decisión 2:** 2007/08–2013/14 solo inicializan los estados (Elo, Poisson y memoria de la LSTM). No se usan para estimar parámetros, y su efecto se desvanece: en M2, la vida media de un resultado es de unos 27 partidos (~0,7 temporadas), y empezar el calentamiento en 2017/18 cambia la NLL de 2024/25 en 0,001.
 - **Literatura y evidencia propia:** [`docs/amplitud_hacia_atras.md`](amplitud_hacia_atras.md).
+
+## D18 · Amplitud hacia atrás con origen móvil y una regla declarada de antemano (02/12/2026, v1.1)
+- **Contexto:** el equipo pidió probar más años ("si funciona, se queda; si no, nos quedamos con el actual") y analizar si agregarlos es sobreajuste. La v1.0 elegía la ventana con una sola temporada, lo que expone a sobreajustar la selección (Cawley y Talbot, 2010).
+- **Decisión:** estudio de origen móvil (2022/23, 2023/24 y 2024/25; Tashman, 2000) con ventanas de 3, 5, 7 y 10 temporadas y 10 ponderadas por antigüedad (Klinkenberg, 2004). La configuración de la v1.0 es la base; una alternativa la reemplaza solo si baja la pérdida media, gana en al menos 2 de 3 orígenes, pasa Diebold–Mariano unilateral con p < 0,10 y, en M1, supera dos errores estándar del ruido entre semillas. La prueba 2025/26 no participa.
+- **Detalles para evitar fugas y selección:** las constantes de liga se calculan solo con temporadas previas a cada origen; M1 elige la época con la temporada anterior a la evaluada; M1 se repite con 3 semillas.
+- **Resultado:** M2 se queda en 5 temporadas; M1 pasa a 10 ponderadas; M3 pasa de 3 a 10 (`docs/amplitud_hacia_atras.md`).
+- **Sobreajuste:** la brecha entre entrenamiento y validación, descontada la dificultad de cada temporada con el mercado, no crece con la ventana en ningún modelo, y baja en M1 y M2 (notebook 07).
+- **Código:** `predictor/amplitud.py`; los resultados quedan en la base (tablas `estudio_*`) y se reutilizan mientras la configuración no cambie.
+
+## D19 · Ensamble de 5 semillas para la LSTM (02/12/2026, v1.1)
+- **Contexto:** la NLL de la red cambia de 1 a 3 milésimas según la semilla, lo mismo que las diferencias entre configuraciones.
+- **Decisión:** el modelo final promedia las distribuciones de marcador de 5 redes entrenadas con semillas distintas (Lakshminarayanan et al., 2017; Ovadia et al., 2019). En el estudio, el ensamble de 3 semillas bajó la NLL en 0,0022 en los tres orígenes (p < 0,001).
+- **Costo:** 5 entrenamientos (unos 4 minutos en CPU). La ablación sigue comparando redes de una semilla.
+
+## D20 · Mejoras de la literatura probadas y descartadas (02/12/2026, v1.1)
+- **M2:** puntuación escalada por la inversa de la información de Fisher (Creal, Koopman y Lucas, 2013) y ganancia mayor al inicio de la temporada, inspirada en Glicko (Glickman, 1999). Ninguna cumple la regla.
+- **M3:** descomposición ordinal (Frank y Hall, 2001) y pi-ratings (Constantinou y Fenton, 2013), con los parámetros del artículo original. Ninguna cumple la regla. Los pi-ratings mejoraban 2024/25 y empeoraban 2022/23: con una sola temporada de validación se habrían adoptado.
+- **Ya incorporadas o futuras:** la proyección por días de M1 equivale al decaimiento de GRU-D y T-LSTM; el promedio simple de la fusión tiene respaldo en el acertijo de la combinación (Claeskens et al., 2016). Quedan como trabajo futuro el pool lineal con transformación beta (Ranjan y Gneiting, 2010), la ventana adaptativa ADWIN para el monitoreo (Bifet y Gavaldà, 2007) y entrenar para descorrelacionarse del mercado (Hubáček et al., 2019a). Detalle: `docs/literatura_mejoras.md`.
+

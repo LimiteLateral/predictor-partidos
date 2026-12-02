@@ -8,10 +8,18 @@
   "peso_l2": 1e-05,
   "tbptt": 26,
   "sesgo_olvido": 1.5,
-  "temporadas_entrena": 5,
+  "temporadas_entrena": 10,
+  "vida_media": 3.0,
   "epocas_max": 30,
   "paciencia": 4,
-  "semilla": 2026,
   "extra": {},
-  "nll_valida": 2.9158096762552654
+  "configuracion": "10p ensamble",
+  "semillas": [
+    2026,
+    2027,
+    2028,
+    2029,
+    2030
+  ],
+  "nll_valida_final": 2.9052433417774144
 }

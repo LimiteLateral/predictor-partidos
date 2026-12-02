@@ -12,6 +12,9 @@
 - Calibración con una temporada que el bosque no vio, con el bosque congelado
   (FrozenEstimator); el método (sigmoide o isotónico) se elige por log-loss.
 - Importancia por permutación agrupada (clase 6): cada grupo se permuta junto.
+- Variantes de la literatura (estudio del notebook 05): descomposición ordinal de
+  Frank y Hall (2001), ponderación por recencia (Klinkenberg, 2004) y pi-ratings
+  (Constantinou y Fenton, 2013).
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import time
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.frozen import FrozenEstimator
@@ -41,6 +45,50 @@ def pipeline(max_features="sqrt", min_samples_leaf=50, n_estimators=500, semilla
         ("bosque", RandomForestClassifier(n_estimators=n_estimators, max_features=max_features,
                                           min_samples_leaf=min_samples_leaf, n_jobs=-1, random_state=semilla)),
     ])
+
+
+class BosqueOrdinal(ClassifierMixin, BaseEstimator):
+    """Descomposición ordinal de Frank y Hall (2001) con dos bosques binarios.
+
+    El resultado es ordinal (visita < empate < local). Un bosque estima P(y > visita) y otro
+    P(y > empate) = P(local); P(empate) es la diferencia. Así cada bosque resuelve un problema
+    binario más balanceado y se aprovecha el orden que el bosque multiclase ignora.
+    """
+
+    def __init__(self, max_features="sqrt", min_samples_leaf=50, n_estimators=500, semilla=config.SEMILLA):
+        self.max_features, self.min_samples_leaf = max_features, min_samples_leaf
+        self.n_estimators, self.semilla = n_estimators, semilla
+
+    def fit(self, X, y, sample_weight=None):
+        y = np.asarray(y)
+        self.classes_ = np.array([0, 1, 2])
+        args = (self.max_features, self.min_samples_leaf, self.n_estimators, self.semilla)
+        self.mayor0_ = pipeline(*args).fit(X, (y > 0).astype(int), bosque__sample_weight=sample_weight)
+        self.mayor1_ = pipeline(*args).fit(X, (y > 1).astype(int), bosque__sample_weight=sample_weight)
+        return self
+
+    def predict_proba(self, X):
+        p0 = self.mayor0_.predict_proba(X)[:, 1]
+        p1 = np.minimum(self.mayor1_.predict_proba(X)[:, 1], p0)  # monotonía: P(local) ≤ P(no visita)
+        pr = np.clip(np.column_stack([1 - p0, p0 - p1, p1]), 1e-6, None)  # columnas: visita, empate, local
+        return pr / pr.sum(axis=1, keepdims=True)
+
+
+def pesos_recencia(temporadas: np.ndarray, fin: int, vida_media: float | None) -> np.ndarray | None:
+    """0,5^(antigüedad/vida_media) por fila (Klinkenberg, 2004); None si no se pondera."""
+    if not vida_media:
+        return None
+    return 0.5 ** ((fin - np.asarray(temporadas)) / vida_media)
+
+
+def ajustar(tr: pd.DataFrame, cols: list[str], mejor: dict, fin: int, ordinal: bool = False,
+            vida_media: float | None = None, n_estimators: int = 500, semilla=config.SEMILLA):
+    """Bosque (multiclase u ordinal) con pesos por recencia opcionales."""
+    mf, msl = _parse_mf(mejor["max_features"]), int(mejor["min_samples_leaf"])
+    w = pesos_recencia(tr["temporada"].to_numpy(), fin, vida_media)
+    if ordinal:
+        return BosqueOrdinal(mf, msl, n_estimators, semilla).fit(tr[cols], tr["y"], sample_weight=w)
+    return pipeline(mf, msl, n_estimators, semilla).fit(tr[cols], tr["y"], bosque__sample_weight=w)
 
 
 def _orden(proba: np.ndarray, clases: np.ndarray) -> np.ndarray:
@@ -86,37 +134,19 @@ def _desde(temp_hasta: int, n_temporadas: int | None) -> int:
     """Primera temporada de entrenamiento: las últimas n_temporadas hasta temp_hasta (None = desde 2014/15)."""
     if n_temporadas is None:
         return config.TEMP_ENTRENA_INI
-    return max(config.TEMP_ENTRENA_INI, temp_hasta - n_temporadas + 1)
-
-
-def comparar_ventanas(X: pd.DataFrame, mejor: dict, ventanas=tuple(config.VENTANAS_ENTRENA),
-                      temporadas_valida=(2020, 2021, 2022)) -> pd.DataFrame:
-    """Log-loss de los pliegues por temporada según cuántas temporadas hacia atrás se usan para entrenar."""
-    cols = variables.columnas(int(mejor["n_corto"]))
-    filas = []
-    for n in ventanas:
-        perdidas = []
-        for tv in temporadas_valida:
-            tr = X[(X["temporada"] >= _desde(tv - 1, n)) & (X["temporada"] < tv)]
-            va = X[X["temporada"] == tv]
-            m = pipeline(_parse_mf(mejor["max_features"]), int(mejor["min_samples_leaf"]), 300).fit(tr[cols], tr["y"])
-            perdidas.append(log_loss(va["y"], m.predict_proba(va[cols]), labels=m.classes_))
-        filas.append({"temporadas_entrena": "todas desde 2014/15" if n is None else n, "log_loss": float(np.mean(perdidas))})
-    return pd.DataFrame(filas)
+    return max(config.TEMP_MIN_ENTRENA, temp_hasta - n_temporadas + 1)
 
 
 def entrenar_calibrado(X: pd.DataFrame, mejor: dict, temp_hasta: int, temp_calibra: int, metodo: str,
-                       n_temporadas: int | None = None):
+                       n_temporadas: int | None = None, **variante):
     """Bosque entrenado con las últimas n_temporadas hasta temp_hasta y calibrado en temp_calibra (que no vio)."""
-    cols = variables.columnas(int(mejor["n_corto"]))
-    tr = X[(X["temporada"] >= _desde(temp_hasta, n_temporadas)) & (X["temporada"] <= temp_hasta)]
+    bosque, cols = entrenar_sin_calibrar(X, mejor, temp_hasta, n_temporadas, **variante)
     ca = X[X["temporada"] == temp_calibra]
-    bosque = pipeline(_parse_mf(mejor["max_features"]), int(mejor["min_samples_leaf"])).fit(tr[cols], tr["y"])
     cal = CalibratedClassifierCV(FrozenEstimator(bosque), method=metodo).fit(ca[cols], ca["y"])
     return bosque, cal, cols
 
 
-def elegir_calibracion(X: pd.DataFrame, mejor: dict, n_temporadas: int | None = None) -> pd.DataFrame:
+def elegir_calibracion(X: pd.DataFrame, mejor: dict, n_temporadas: int | None = None, **variante) -> pd.DataFrame:
     """Elige entre calibrar (sigmoide o isotónico) y no calibrar, con un esquema anterior a la validación.
 
     - Calibrar: el bosque se entrena hasta 2021/22 y se calibra en 2022/23.
@@ -127,31 +157,32 @@ def elegir_calibracion(X: pd.DataFrame, mejor: dict, n_temporadas: int | None = 
     ev = X[X["temporada"] == 2023]
     filas = []
     for metodo in ("sigmoid", "isotonic"):
-        bosque, cal, cols = entrenar_calibrado(X, mejor, 2021, 2022, metodo, n_temporadas)
+        bosque, cal, cols = entrenar_calibrado(X, mejor, 2021, 2022, metodo, n_temporadas, **variante)
         filas.append({"metodo": metodo, "log_loss_2023_24": log_loss(ev["y"], cal.predict_proba(ev[cols]), labels=cal.classes_)})
-    bosque, cols = entrenar_sin_calibrar(X, mejor, 2022, n_temporadas)
+    bosque, cols = entrenar_sin_calibrar(X, mejor, 2022, n_temporadas, **variante)
     filas.append({"metodo": "ninguna", "log_loss_2023_24": log_loss(ev["y"], bosque.predict_proba(ev[cols]), labels=bosque.classes_)})
     return pd.DataFrame(filas).sort_values("log_loss_2023_24").reset_index(drop=True)
 
 
-def entrenar_sin_calibrar(X: pd.DataFrame, mejor: dict, temp_hasta: int, n_temporadas: int | None = None):
-    cols = variables.columnas(int(mejor["n_corto"]))
+def entrenar_sin_calibrar(X: pd.DataFrame, mejor: dict, temp_hasta: int, n_temporadas: int | None = None,
+                          ordinal: bool = False, vida_media: float | None = None, pi: bool = False):
+    cols = variables.columnas(int(mejor["n_corto"]), pi=pi)
     tr = X[(X["temporada"] >= _desde(temp_hasta, n_temporadas)) & (X["temporada"] <= temp_hasta)]
-    bosque = pipeline(_parse_mf(mejor["max_features"]), int(mejor["min_samples_leaf"])).fit(tr[cols], tr["y"])
-    return bosque, cols
+    return ajustar(tr, cols, mejor, temp_hasta, ordinal, vida_media), cols
 
 
-def entrenar_final(X: pd.DataFrame, mejor: dict, objetivo: int, metodo: str, n_temporadas: int | None = None):
+def entrenar_final(X: pd.DataFrame, mejor: dict, objetivo: int, metodo: str, n_temporadas: int | None = None,
+                   **variante):
     """Modelo para pronosticar la temporada ``objetivo`` sin usar datos de ella.
 
     Sin calibración: entrena hasta objetivo − 1. Con calibración: entrena hasta
     objetivo − 2 y calibra en objetivo − 1. Devuelve (modelo, columnas, detalle).
     """
     if metodo == "ninguna":
-        bosque, cols = entrenar_sin_calibrar(X, mejor, objetivo - 1, n_temporadas)
+        bosque, cols = entrenar_sin_calibrar(X, mejor, objetivo - 1, n_temporadas, **variante)
         d = _desde(objetivo - 1, n_temporadas)
         return bosque, cols, f"entrena {d}/{str(d + 1)[2:]}–{objetivo - 1}/{str(objetivo)[2:]}"
-    bosque, cal, cols = entrenar_calibrado(X, mejor, objetivo - 2, objetivo - 1, metodo, n_temporadas)
+    bosque, cal, cols = entrenar_calibrado(X, mejor, objetivo - 2, objetivo - 1, metodo, n_temporadas, **variante)
     d = _desde(objetivo - 2, n_temporadas)
     return cal, cols, f"entrena {d}/{str(d + 1)[2:]}–{objetivo - 2}/{str(objetivo - 1)[2:]}, calibra {objetivo - 1}/{str(objetivo)[2:]}"
 

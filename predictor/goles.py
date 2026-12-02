@@ -5,6 +5,7 @@ Se usa la corrección de Dixon y Coles (1997) para marcadores bajos con parámet
 from __future__ import annotations
 
 import numpy as np
+from scipy.special import gammaln, logsumexp
 from scipy.stats import poisson
 
 from .config import MAX_GOLES
@@ -31,3 +32,29 @@ def probabilidades_lev(lh: np.ndarray, la: np.ndarray, rho: float = 0.0) -> np.n
     pl = (m * local[None]).sum(axis=(1, 2))
     pe = np.trace(m, axis1=1, axis2=2)
     return np.column_stack([pl, pe, 1 - pl - pe])
+
+
+def nll_dc(lh, la, rho, x, y) -> np.ndarray:
+    """Log-verosimilitud negativa del marcador observado (x, y) con Poisson y corrección de Dixon–Coles.
+
+    La corrección conserva la normalización, así que es una regla de puntaje propia.
+    ``rho`` puede ser un escalar o un vector por partido.
+    """
+    lh, la, x, y = (np.asarray(v, float) for v in (lh, la, x, y))
+    rho = np.broadcast_to(np.asarray(rho, float), lh.shape)
+    tau = np.ones_like(lh)
+    tau = np.where((x == 0) & (y == 0), 1 - lh * la * rho, tau)
+    tau = np.where((x == 0) & (y == 1), 1 + lh * rho, tau)
+    tau = np.where((x == 1) & (y == 0), 1 + la * rho, tau)
+    tau = np.where((x == 1) & (y == 1), 1 - rho, tau)
+    ll = np.log(np.clip(tau, 1e-10, None)) + x * np.log(lh) - lh - gammaln(x + 1) + y * np.log(la) - la - gammaln(y + 1)
+    return -ll
+
+
+def nll_mezcla(nlls: np.ndarray) -> np.ndarray:
+    """NLL del promedio de K distribuciones de marcador (ensamble): −log((1/K)·Σ exp(−nll_k)).
+
+    ``nlls`` tiene forma (K, n). Por la desigualdad de Jensen nunca supera la NLL media de los miembros.
+    """
+    nlls = np.asarray(nlls, float)
+    return -(logsumexp(-nlls, axis=0) - np.log(nlls.shape[0]))

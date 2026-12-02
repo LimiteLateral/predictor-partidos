@@ -3,8 +3,10 @@
   "min_samples_leaf": "200",
   "n_corto": "9",
   "log_loss": "0.9960595723600981",
-  "segundos": "6.028132438659668",
+  "segundos": "5.758192539215088",
   "calibracion": "ninguna",
-  "temporadas_entrena": 3,
+  "temporadas_entrena": 10,
+  "configuracion": "10",
+  "variante": {},
   "n_estimators": 500
 }

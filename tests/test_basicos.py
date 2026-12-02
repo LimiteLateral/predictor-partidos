@@ -68,3 +68,57 @@ def test_variables_sin_fuga():
         esperado = X.loc[X.partido_id == pid, "ppg5_l"].iloc[0]
         if not np.isnan(esperado):
             assert np.mean(pts) == pytest.approx(esperado)
+
+
+def test_nll_dc_es_una_distribucion():
+    """La corrección de Dixon–Coles conserva la normalización: la NLL es una regla de puntaje propia."""
+    from predictor import goles
+    x, y = np.meshgrid(np.arange(15), np.arange(15))
+    nll = goles.nll_dc(np.full(x.size, 1.6), np.full(x.size, 1.1), -0.08, x.ravel(), y.ravel())
+    assert np.exp(-nll).sum() == pytest.approx(1.0, abs=1e-6)
+
+
+def test_ensamble_no_empeora_la_nll_media():
+    """Desigualdad de Jensen: la NLL de la mezcla nunca supera la NLL media de los miembros."""
+    from predictor import goles
+    nlls = np.random.default_rng(1).uniform(1, 5, size=(3, 200))
+    assert (goles.nll_mezcla(nlls) <= nlls.mean(axis=0) + 1e-12).all()
+
+
+def test_pi_ratings_suma_cero_y_ascendidos():
+    """Sin ascendidos, lo que gana un equipo lo pierde el otro (con la transferencia γ entre condiciones)."""
+    from predictor import pi_ratings
+    p = pd.DataFrame({"partido_id": [0, 1, 2], "liga": "E0", "temporada": 2020, "ventana": [0, 1, 2],
+                      "fecha": pd.to_datetime(["2020-09-01", "2020-09-08", "2020-09-15"]),
+                      "id_local": [0, 1, 0], "id_visita": [1, 0, 1], "goles_local": [3, 0, 1], "goles_visita": [0, 0, 1]})
+    pi = pi_ratings.pi_historico(p)
+    assert pi.loc[0, "pi_dif"] == 0  # primer partido: equipos promedio
+    assert pi.loc[1, "pi_fuera_v"] > 0 and pi.loc[1, "pi_casa_l"] < 0  # el 3-0 sube al 0 y baja al 1
+    assert pi_ratings.esperado(0.0) == 0 and pi_ratings.esperado(3.0) == pytest.approx(9.0)
+
+
+def test_bosque_ordinal_entrega_probabilidades():
+    from predictor import random_forest as rf
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame({"a": rng.normal(size=300), "b": rng.normal(size=300)})
+    y = np.digitize(X["a"] + rng.normal(scale=0.5, size=300), [-0.5, 0.5])
+    m = rf.BosqueOrdinal(min_samples_leaf=10, n_estimators=50).fit(X, y)
+    pr = m.predict_proba(X)
+    assert pr.shape == (300, 3) and np.allclose(pr.sum(axis=1), 1) and (pr > 0).all()
+    assert np.corrcoef(X["a"], pr[:, 2])[0, 1] > 0.5  # más 'a' -> más probable la clase alta
+
+
+def test_regla_conserva_la_base_si_no_hay_mejora_clara():
+    from predictor import amplitud
+    rng = np.random.default_rng(0)
+    filas = []
+    for o in (2022, 2023, 2024):
+        base = rng.normal(1.0, 0.3, 500)
+        filas += [pd.DataFrame({"config": "5", "origen": o, "partido_id": range(500), "x": base}),
+                  pd.DataFrame({"config": "10", "origen": o, "partido_id": range(500),
+                                "x": base + 0.05 * (-1) ** np.arange(500) + (0.001 if o == 2022 else -0.0005)}),
+                  pd.DataFrame({"config": "3", "origen": o, "partido_id": range(500), "x": base - 0.02})]
+    t, elegida = amplitud.regla(pd.concat(filas), "5", ["10", "3"], "x")
+    assert elegida == "3"  # mejora en los 3 orígenes y no es ruido
+    t, elegida = amplitud.regla(pd.concat(filas), "5", ["10"], "x")
+    assert elegida == "5"  # gana en 2 de 3 orígenes por milésimas, pero es ruido: se queda la base

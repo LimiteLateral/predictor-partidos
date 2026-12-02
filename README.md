@@ -6,27 +6,42 @@ El sistema pronostica local, empate y visita en las 5 grandes ligas europeas par
 
 ## Resultados
 
-Prueba única 2025/26 (1.752 partidos), con modelos, hiperparámetros y umbral fijados en 2024/25. El detalle está en `reportes/resultados.md` y en el notebook 06.
+Prueba única 2025/26 (1.752 partidos), con modelos, hiperparámetros y umbral fijados antes de mirarla. El detalle está en `reportes/resultados.md` y en el notebook 06.
 
-| Modelo | RPS 2024/25 (validación) | RPS 2025/26 (prueba) |
-| --- | --- | --- |
-| Mercado: Bet365 pre-cierre con Shin | 0,1942 | 0,1976 |
-| M2 Poisson dinámico (elegido para decidir) | 0,1990 | 0,2019 |
-| Fusión M1+M2+M3 | 0,1991 | 0,2017 |
-| Elo | 0,1994 | 0,2039 |
-| Dixon–Coles con pesos | 0,2000 | 0,2027 |
-| M3 Random Forest | 0,2006 | 0,2038 |
-| M1 LSTM | 0,2009 | 0,2027 |
-| Dixon–Coles estático | 0,2042 | 0,2054 |
+| Modelo | RPS 2024/25 (validación) | RPS 2025/26 (prueba) | Cambio en la prueba frente a la v1.0 |
+| --- | --- | --- | --- |
+| Mercado: Bet365 pre-cierre con Shin | 0,1942 | 0,1976 | — |
+| Fusión M1+M2+M3 | 0,1980 | 0,2015 | −0,0002 |
+| M1 LSTM, ensamble de 5 redes (elegido para decidir) | 0,1977 | 0,2017 | −0,0010 |
+| M2 Poisson dinámico | 0,1990 | 0,2018 | sin cambio |
+| Dixon–Coles con pesos | 0,2000 | 0,2027 | — |
+| M3 Random Forest | 0,1997 | 0,2032 | −0,0005 |
+| Elo | 0,1994 | 0,2039 | — |
+| Dixon–Coles estático | 0,2042 | 0,2054 | — |
 
-- **H1, los modelos aportan:** el Poisson dinámico supera al Dixon–Coles estático (p = 0,001; 0,005 con Holm) y queda en el límite frente al Elo (p = 0,011; 0,057 con Holm). La LSTM y el bosque no superan a los controles con significancia.
-- **H2, el tiempo dentro del modelo aporta:** el Poisson dinámico supera al Random Forest (p = 0,026; 0,053 con Holm); la LSTM no (p = 0,20).
-- **H3, la red aporta:** no. La LSTM no supera al Poisson dinámico (p = 0,80). Con unos 9 mil partidos de entrenamiento basta una regla de actualización simple, como advierte ISLR §10.6.
+- **H1, los modelos aportan:** el Poisson dinámico supera al Dixon–Coles estático (p = 0,001; 0,005 con Holm) y al Elo (p = 0,011; 0,046 con Holm). La LSTM supera al Dixon–Coles estático (p = 0,009; 0,044 con Holm) y queda en el límite frente al Elo (p = 0,022; 0,066 con Holm). El bosque no supera a los controles con significancia.
+- **H2, el tiempo dentro del modelo aporta:** solo como tendencia. La LSTM y el Poisson dinámico tienen menor RPS que el bosque (p = 0,063 y 0,068; 0,126 con Holm). Con 10 temporadas el bosque mejoró y la distancia se achicó (en la v1.0, el Poisson dinámico lo superaba con p = 0,026).
+- **H3, la red aporta:** no con significancia. Con más historia y un ensamble, la LSTM pasa al Poisson dinámico por 0,00015 de RPS en la prueba (p = 0,43): empatan, cuando en la v1.0 la red perdía.
 - **H4, información propia:** no. En ningún modelo el coeficiente frente al precio es positivo, así que ninguno aporta información que el mercado no tenga.
-- **Capa de decisión:** ningún umbral terminó con ganancia en 2024/25, así que la recomendación es **no apostar**. Como dato descriptivo, las 326 apuestas de 2025/26 con el umbral de 20% dieron un ROI de +1,7%, con un intervalo de 95% de −21,6% a +26,9%: no se distingue de cero.
+- **Capa de decisión:** con la LSTM como modelo de decisión (la mejor en 2024/25), el umbral de 20% terminó la validación con una ganancia pequeña (ROI +1,5% en 370 apuestas; la banca con un cuarto de Kelly pasó de 100 a 116), así que la regla declarada en la v1.0 indicó apostar. En la prueba, las 310 apuestas perdieron 18,1% (IC 95%: −37,1% a +2,1%) y la banca cayó de 100 a 42. La ganancia de validación era azar: el umbral se eligió entre 8 con una sola temporada, y H4 ya indicaba que ningún modelo sabe algo que el precio no sepa. **Recomendación: no apostar.**
 - **H5 (CLV):** pendiente, porque requiere las cuotas de cierre.
 
-El resultado es coherente con la literatura: los modelos con datos públicos no le ganan al precio de las casas (Baboota y Kaur, 2019; Yeung et al., 2024). El aporte del proyecto es medir con rigor cuánto aporta cada pieza: el tiempo dentro del modelo mejora frente a los modelos estáticos, y la red no supera a la regla estadística.
+El resultado es coherente con la literatura: los modelos con datos públicos no le ganan al precio de las casas (Baboota y Kaur, 2019; Yeung et al., 2024). El aporte del proyecto es medir con rigor cuánto aporta cada pieza: el tiempo dentro del modelo mejora frente a los modelos estáticos; con más historia y un ensamble, la red alcanza a la regla estadística; y ningún modelo supera al mercado.
+
+### v1.1: más años de historia y mejoras de la literatura
+
+Cada modelo se evaluó con origen móvil en 2022/23, 2023/24 y 2024/25, con ventanas de 3, 5, 7 y 10 temporadas y una de 10 ponderada por antigüedad, más cinco mejoras tomadas de la literatura. Una regla declarada antes de ver los resultados decidió qué entra: la alternativa debe bajar la pérdida media, ganar en al menos 2 de 3 orígenes y superar una prueba de ruido. La prueba 2025/26 no participó.
+
+| Modelo | v1.0 | v1.1 | Mejora media en los 3 orígenes |
+| --- | --- | --- | --- |
+| M2 Poisson dinámico | 5 temporadas | 5 temporadas (nada cumple la regla) | — |
+| M1 LSTM | 5 temporadas, 1 red | 10 temporadas ponderadas (vida media 3) y ensamble de 5 redes | −0,0029 y −0,0022 de NLL |
+| M3 Random Forest | 3 temporadas | 10 temporadas | −0,0038 de log-loss |
+
+- **¿Agregar años es sobreajuste? No.** La brecha entre entrenamiento y validación, descontada la dificultad de cada temporada con el mercado, no crece con la ventana en el bosque y baja en la red y en el Poisson dinámico (notebook 07). Más datos bajan la varianza; la deriva del fútbol (la ventaja de local cae con los años) existe pero es lenta.
+- **Mejoras descartadas por la regla:** puntuación escalada por Fisher y ganancia de inicio de temporada en M2; descomposición ordinal y pi-ratings en el bosque. Los pi-ratings son un buen ejemplo: con una sola temporada de validación (2024/25) habrían parecido una mejora.
+- **Las mejoras se confirman en la prueba,** que no se usó para elegirlas: la red baja su RPS de 2025/26 en 0,0010 y el bosque en 0,0005.
+- Revisión de literatura: [`docs/literatura_mejoras.md`](docs/literatura_mejoras.md). Estudio y evidencia: [`docs/amplitud_hacia_atras.md`](docs/amplitud_hacia_atras.md).
 
 
 ## Problema y solución
@@ -37,7 +52,7 @@ El resultado es coherente con la literatura: los modelos con datos públicos no 
 
 | Modelo | Rol | Cómo entra el tiempo | Notebook |
 | --- | --- | --- | --- |
-| M1 · LSTM con memoria por equipo | Principal | Memoria por equipo, actualizada tras cada partido y proyectada según los días sin jugar | 04 |
+| M1 · LSTM con memoria por equipo (ensamble de 5 redes) | Principal | Memoria por equipo, actualizada tras cada partido y proyectada según los días sin jugar | 04 |
 | M2 · Poisson dinámico score-driven | Referencia estadística | Estados de ataque, defensa y ventaja local | 03 |
 | M3 · Random Forest con extracción de características | Paralelo | Variables que resumen el pasado (forma, tabla, Elo) | 05 |
 | Elo propio, Dixon–Coles estático y con pesos | Controles | Rating dinámico / sin tiempo / pesos exponenciales | 02 |
@@ -61,6 +76,7 @@ flowchart TD
     K --> D
     D --> V[06 · Evaluación y capa de decisión<br/>RPS, Diebold–Mariano, inclusión, Kelly]
     V --> D
+    D --> AN[07 · Anexo: amplitud y sobreajuste<br/>origen móvil, brecha ajustada, deriva]
     D --> APP[App Streamlit<br/>Próxima fecha · Ficha del equipo · Desempeño · Backtest]
     V --> MON[Monitoreo<br/>RPS móvil frente al mercado, alertas]
     MON -.->|dispara el ETL de la semana siguiente| E
@@ -77,11 +93,13 @@ Cada fecha solo agrega una actualización de estados y una fila de variables por
 │   ├── 03_poisson_dinamico.ipynb
 │   ├── 04_lstm_memoria.ipynb
 │   ├── 05_random_forest.ipynb
-│   └── 06_evaluacion_decision.ipynb
+│   ├── 06_evaluacion_decision.ipynb
+│   └── 07_amplitud_sobreajuste.ipynb   # anexo: más años y sobreajuste
 ├── predictor/                    # funciones compartidas por notebooks, app y pruebas
 │   ├── etl.py  cierre.py  db.py  config.py
-│   ├── elo.py  dixon_coles.py  mercado.py  goles.py
+│   ├── elo.py  pi_ratings.py  dixon_coles.py  mercado.py  goles.py
 │   ├── poisson_dinamico.py  lstm_memoria.py  variables.py  random_forest.py
+│   ├── amplitud.py               # estudio de origen móvil y regla de decisión (v1.1)
 │   └── metricas.py  evaluacion.py  decision.py
 ├── app/app.py                    # app Streamlit
 ├── data/
@@ -91,7 +109,7 @@ Cada fecha solo agrega una actualización de estados y una fila de variables por
 │   └── predictor.duckdb          # base analítica versionada
 ├── modelos/                      # parámetros y pesos (LSTM, Poisson, Elo, Dixon–Coles, bosque)
 ├── reportes/                     # tablas de ajuste, ablación, importancia y resultados
-├── docs/                         # decisiones y cumplimiento de objetivos
+├── docs/                         # decisiones, literatura, amplitud y cumplimiento de objetivos
 ├── tests/                        # pruebas con pytest
 └── run_pipeline.py               # ejecuta los notebooks en orden
 ```
@@ -100,12 +118,12 @@ Cada fecha solo agrega una actualización de estados y una fila de variables por
 
 ```bash
 pip install -r requirements.txt
-python run_pipeline.py          # ejecuta los notebooks 01 a 06 (unos 12 minutos en una CPU de 2 núcleos)
+python run_pipeline.py          # ejecuta los notebooks 01 a 07 (unos 20 minutos en una CPU de 2 núcleos, reutilizando los estudios guardados)
 streamlit run app/app.py        # app de demostración
 pytest                          # pruebas
 ```
 
-También se puede abrir cada notebook en Jupyter o VS Code y ejecutarlo en orden. El notebook 01 descarga la base cruda si no existe.
+También se puede abrir cada notebook en Jupyter o VS Code y ejecutarlo en orden. El notebook 01 descarga la base cruda si no existe. Los estudios de origen móvil (notebooks 03 a 05) guardan sus resultados en la base y los reutilizan mientras su configuración no cambie; con `RECALCULAR = True` se repiten (el de la LSTM, 45 entrenamientos, toma unos 25 minutos más en CPU).
 
 **GPU (CUDA).** El notebook 04 usa la GPU automáticamente si PyTorch detecta una tarjeta NVIDIA (`torch.cuda.is_available()`). Sin GPU, el mismo código corre en CPU: una época toma unos 2 segundos. En Google Colab: *Entorno de ejecución → Cambiar tipo de entorno → GPU*, clonar el repositorio y ejecutar `python run_pipeline.py`.
 
@@ -115,7 +133,7 @@ También se puede abrir cada notebook en Jupyter o VS Code y ejecutarlo en orden
 
 - **Fuente:** [Club Football Match Data](https://github.com/xgabora/Club-Football-Match-Data-2000-2025), que reúne los datos de [football-data.co.uk](https://www.football-data.co.uk/). Copia del 02/12/2026; huella en `data/raw/MANIFEST.json`.
 - **Cobertura:** 34.470 partidos de Premier League, LaLiga, Serie A, Bundesliga y Ligue 1, de 2007/08 a septiembre de 2026. Entre 2014/15 y 2025/26 hay 21.589 partidos. Todas las temporadas están completas salvo la Ligue 1 2019/20, suspendida por el COVID, y no faltan tiros al arco ni cuotas.
-- **Amplitud hacia atrás:** los datos muy antiguos pueden no ayudar a pronosticar, porque el fútbol cambia (por ejemplo, la ventaja de local cae con los años). Cada modelo estima sus parámetros con a lo más 5 temporadas, y cada uno elige por separado si usa 3 o 5, sin mirar la prueba. 2007/08–2013/14 solo inicializan los estados, cuya memoria efectiva es de menos de una temporada. Literatura y evidencia en [`docs/amplitud_hacia_atras.md`](docs/amplitud_hacia_atras.md).
+- **Amplitud hacia atrás:** los datos muy antiguos pueden no ayudar a pronosticar, porque el fútbol cambia (por ejemplo, la ventaja de local cae con los años). Cada modelo elige con cuántas temporadas estima sus parámetros con un estudio de origen móvil y una regla declarada de antemano: M2 usa 5, la LSTM 10 ponderadas por antigüedad y el bosque 10. 2007/08 y 2008/09 solo calientan los estados, cuya memoria efectiva es de menos de una temporada. Literatura y evidencia en [`docs/amplitud_hacia_atras.md`](docs/amplitud_hacia_atras.md).
 - **Variables usadas:** fecha, equipos, goles, tiros al arco, cuota pre-cierre de Bet365 y cuota máxima.
 - **Base DuckDB (`data/predictor.duckdb`):**
 
@@ -129,14 +147,15 @@ También se puede abrir cada notebook en Jupyter o VS Code y ejecutarlo en orden
 | `variables` | Variables del Random Forest por partido |
 | `pronosticos` | Probabilidades de cada modelo por partido |
 | `metricas`, `pruebas_hipotesis`, `prueba_inclusion` | Evaluación |
+| `estudio_*` | Estudios de origen móvil de cada modelo: resumen por origen y pérdida por partido |
 | `apuestas`, `curva_banca`, `monitoreo`, `configuracion_decision` | Capa de decisión y monitoreo |
 
 ## Validación
 
 | Período | Uso |
 | --- | --- |
-| 2007/08–2013/14 | Calentar los estados (Elo, Poisson, memoria de la LSTM) |
-| 2014/15–2023/24 | Entrenamiento y ajuste de hiperparámetros; cada modelo usa las últimas 3 o 5 temporadas (tope de 5), según la validación |
+| 2007/08–2013/14 | Calentar los estados (Elo, Poisson, memoria de la LSTM); desde 2009/10 pueden entrar en las ventanas largas del estudio de origen móvil |
+| 2014/15–2023/24 | Entrenamiento y ajuste de hiperparámetros. La amplitud y las mejoras de la literatura se eligen con origen móvil: se pronostican 2022/23, 2023/24 y 2024/25, cada una solo con datos previos |
 | 2024/25 | Validación: parada temprana de la LSTM, selección del modelo y del umbral de apuesta |
 | 2025/26 | Prueba única, con todo fijo |
 | 2026/27 | Solo demostración en la app |
@@ -157,6 +176,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | Cambios en la base de origen | Copia cruda con fecha y huella SHA-256; tabla procesada versionada |
 | Nombres de clubes inconsistentes y partidos faltantes | Tabla maestra y correcciones con fuente; validación de conteos |
 | Sobreajuste del backtest | Hiperparámetros, modelo y umbral fijados antes de 2025/26; prueba única |
+| Sobreajuste en la selección (elegir mirando una sola temporada) | Origen móvil con tres temporadas, regla declarada de antemano, varias semillas para la LSTM. El umbral de apuesta todavía se elige con una sola temporada: en la v1.1 eso produjo una recomendación de apostar que la prueba desmintió |
 | Cambios de régimen (COVID, reglas) | Ventaja local dinámica; monitoreo con alerta |
 | Apuesta problemática | "No apostar" por defecto, un cuarto de Kelly con tope de 2%, aviso de juego responsable |
 | Marco legal en Chile | Herramienta de apoyo analítico, sin intermediar apuestas |
@@ -170,6 +190,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | v0.3 | 25/11/2026 | La LSTM con memoria por equipo pasa a ser el modelo principal (sugerencia del profesor); el Poisson dinámico queda como referencia |
 | v0.4 | 26/11/2026 | Se suma el Random Forest con extracción de características en paralelo y el entrenamiento de la LSTM con CUDA |
 | v1.0 | 02/12/2026 | Implementación completa: notebooks 01–06, base DuckDB, app Streamlit, pruebas. Calentamiento desde 2007/08 y amplitud hacia atrás elegida por validación. Decisiones de implementación D6, D7 y D12–D17 en `docs/decisiones.md` |
+| v1.1 | 02/12/2026 | Revisión de literatura dentro y fuera del fútbol; estudio de origen móvil con 3 a 10 temporadas y regla declarada de antemano; la LSTM pasa a 10 temporadas ponderadas y ensamble de 5 redes, el bosque a 10 temporadas; se prueban y descartan cinco mejoras; anexo de sobreajuste (notebook 07). Decisiones D18–D20 |
 
 El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisiones.md`](docs/decisiones.md). El cumplimiento de los objetivos del enunciado está en [`docs/cumplimiento_objetivos.md`](docs/cumplimiento_objetivos.md).
 
@@ -180,6 +201,8 @@ El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisi
 - **Sin valor de mercado:** los ascendidos parten de un valor estimado común, sin el ajuste por valor de Transfermarkt.
 - **Descanso:** solo cuenta partidos de liga, no copas.
 - **Prueba en vivo 2026/27:** para que sea válida, cada pronóstico debe registrarse con un commit antes de su fecha.
+- **Umbral de apuesta con una sola temporada:** la regla de la capa de decisión (apostar si algún umbral termina con ganancia en 2024/25) es laxa; en la v1.1 indicó apostar y la prueba perdió. Una regla más estricta, por ejemplo exigir que H4 muestre información propia o que el intervalo del ROI de validación excluya el cero, debería declararse antes de la temporada en vivo.
+- **Hiperparámetros del bosque:** se buscaron con ventanas de 5 temporadas y no se volvieron a buscar con 10.
 
 ## Referencias
 
@@ -202,5 +225,6 @@ El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisi
 - Štrumbelj, E. (2014). On determining probability forecasts from betting odds. *International Journal of Forecasting*, 30(4), 934–943.
 - Wheatcroft, E. (2021). Evaluating probabilistic forecasts of football matches: the case against the ranked probability score. *Journal of Quantitative Analysis in Sports*.
 - Wooldridge, J. M. (2016). *Introductory Econometrics: A Modern Approach* (6.ª ed.). Cengage.
+- Referencias de la v1.1 (deriva de concepto, origen móvil, sobreajuste en la selección, modelos score-driven, Glicko, ensambles profundos, GRU-D, clasificación ordinal, pi-ratings, combinación de pronósticos): ver [`docs/literatura_mejoras.md`](docs/literatura_mejoras.md).
 - Yeung, C., Bunker, R., Umemoto, R. y Fujii, K. (2024). Evaluating soccer match prediction models: a deep learning approach and feature optimization for gradient-boosted trees. *Machine Learning*, 113, 7541–7564.
 - Rodríguez Cartes, S. y Caro, J. C. (2026). Clases 4 a 9 y 11, Machine Learning y Business Intelligence, Universidad de Concepción.

@@ -12,9 +12,11 @@ Adaptación de JODIE (Kumar et al., 2019) y TGN (Rossi et al., 2020) al fútbol:
   goles esperados por la cabeza y la memoria del rival.
 
 Entrenamiento: orden cronológico, log-verosimilitud de los goles de las últimas
-``temporadas_entrena`` temporadas hasta 2023/24 (las anteriores solo calientan la
-memoria, desde 2007/08), retropropagación truncada cada ``tbptt`` ventanas y
-parada temprana con 2024/25.
+``temporadas_entrena`` temporadas hasta ``temp_fin`` (por defecto 2023/24; las
+anteriores solo calientan la memoria, desde 2007/08), retropropagación truncada
+cada ``tbptt`` ventanas y parada temprana con la temporada siguiente (2024/25).
+Con ``vida_media`` cada temporada pesa 0,5^(antigüedad/vida_media) en la pérdida.
+Varias semillas forman un ensamble profundo (Lakshminarayanan et al., 2017).
 Los partidos de una misma ventana se pronostican con la memoria previa a la
 ventana y se procesan en lote; si un equipo se repite en la ventana, la
 actualización se divide en sub-lotes sin equipos repetidos.
@@ -66,7 +68,8 @@ class Configuracion:
     peso_l2: float = 1e-5
     tbptt: int = 26              # ventanas por paso de optimización (elegido en 2024/25)
     sesgo_olvido: float = 1.5    # sesgo inicial de la compuerta de olvido (elegido en 2024/25)
-    temporadas_entrena: int = 5   # amplitud hacia atrás de la pérdida: 3 o 5 (se elige con 2024/25)
+    temporadas_entrena: int = 5   # amplitud hacia atrás de la pérdida (estudio de origen móvil)
+    vida_media: float | None = None  # ponderación por recencia de la pérdida, en temporadas
     epocas_max: int = 30
     paciencia: int = 4
     semilla: int = config.SEMILLA
@@ -125,12 +128,13 @@ class MemoriaEquipos(nn.Module):
 class Datos:
     """Tensores por ventana, preparados una vez y movidos al dispositivo."""
 
-    def __init__(self, p: pd.DataFrame, dispositivo: torch.device):
+    def __init__(self, p: pd.DataFrame, dispositivo: torch.device, fin_constantes: int | None = None):
         p = p.sort_values(["ventana", "fecha", "partido_id"]).reset_index(drop=True)
         self.p = p
         self.ligas = sorted(p["liga"].unique())
         li = {l: k for k, l in enumerate(self.ligas)}
-        entrena = p[(p["temporada"] >= config.TEMP_ENTRENA_INI) & (p["temporada"] <= config.TEMP_ENTRENA_FIN)]
+        fin_c = config.TEMP_ENTRENA_FIN if fin_constantes is None else fin_constantes  # μ_l con 10 temporadas hasta fin_c
+        entrena = p[(p["temporada"] >= fin_c - 9) & (p["temporada"] <= fin_c)]
         g = entrena.groupby("liga")
         self.mu = np.array([math.log(((g.get_group(l)["goles_local"] + g.get_group(l)["goles_visita"]) / 2).mean())
                             for l in self.ligas])
@@ -173,18 +177,21 @@ class Datos:
 
 
 class Entrenador:
-    def __init__(self, p: pd.DataFrame, cfg: Configuracion | None = None, dispositivo: str | None = None):
+    def __init__(self, p: pd.DataFrame, cfg: Configuracion | None = None, dispositivo: str | None = None,
+                 fin_constantes: int | None = None, datos: Datos | None = None):
         self.cfg = cfg or Configuracion()
         fijar_semillas(self.cfg.semilla)
         self.dev = elegir_dispositivo(dispositivo)
-        self.datos = Datos(p, self.dev)
+        self.datos = datos if datos is not None else Datos(p, self.dev, fin_constantes)
         self.modelo = MemoriaEquipos(len(self.datos.ligas), self.datos.mu, self.cfg).to(self.dev)
 
     # ---------------------------------------------------------------- recorrido cronológico
-    def _recorrer(self, temp_hasta: int, entrenar_desde: int | None = None, opt=None, guardar=False):
+    def _recorrer(self, temp_hasta: int, entrenar_desde: int | None = None, opt=None, guardar=False,
+                  pesos: dict | None = None):
         """Recorre las ventanas hasta ``temp_hasta`` inclusive.
 
-        Si ``opt`` no es None, entrena con las ventanas de temporadas >= ``entrenar_desde``.
+        Si ``opt`` no es None, entrena con las ventanas de temporadas >= ``entrenar_desde``,
+        con el peso de cada temporada en ``pesos`` (1 si no se indica).
         Devuelve la NLL media por temporada y, si ``guardar``, los λ pronosticados.
         """
         d, m, cfg = self.datos.todo, self.modelo, self.cfg
@@ -220,8 +227,9 @@ class Entrenador:
                 if guardar:
                     guard_l.append(log_l.detach().exp().cpu()); guard_v.append(log_v.detach().exp().cpu())
                 if entrena:
-                    perdida_acum = perdida_acum + nll.sum()
-                    pasos += b - a
+                    w_t = pesos.get(temp, 1.0) if pesos else 1.0
+                    perdida_acum = perdida_acum + w_t * nll.sum()
+                    pasos += w_t * (b - a)
                 # actualización de memoria por sub-lotes sin equipos repetidos
                 for s in subs:
                     s_loc = s - a
@@ -264,21 +272,32 @@ class Entrenador:
             salida["lambda_v"] = torch.cat(guard_v).numpy()
         return salida
 
-    def entrenar(self, verbose: bool = True) -> dict:
+    def entrenar(self, verbose: bool = True, temp_fin: int | None = None, temp_valida: int | None = None) -> dict:
+        """Entrena con las temporadas que terminan en ``temp_fin`` y para con ``temp_valida``.
+
+        Por defecto 2023/24 y 2024/25. En el estudio de origen móvil, para pronosticar la temporada o
+        se usa temp_fin = o − 2 y temp_valida = o − 1, así la temporada evaluada no elige la época.
+        """
         cfg = self.cfg
+        temp_fin = config.TEMP_ENTRENA_FIN if temp_fin is None else temp_fin
+        temp_valida = temp_fin + 1 if temp_valida is None else temp_valida
         opt = torch.optim.Adam(self.modelo.parameters(), lr=cfg.lr, weight_decay=cfg.peso_l2)
         mejor, mejor_estado, sin_mejora, historia = math.inf, None, 0, []
-        desde = max(config.TEMP_ENTRENA_INI, config.TEMP_ENTRENA_FIN - cfg.temporadas_entrena + 1)
+        desde = max(config.TEMP_MIN_ENTRENA, temp_fin - cfg.temporadas_entrena + 1)
+        pesos = ({t: 0.5 ** ((temp_fin - t) / cfg.vida_media) for t in range(desde, temp_fin + 1)}
+                 if cfg.vida_media else None)
+        self.desde_, self.temp_fin_, self.temp_valida_ = desde, temp_fin, temp_valida
         for ep in range(cfg.epocas_max):
             t0 = time.time()
             self.modelo.train()
-            r = self._recorrer(config.TEMP_ENTRENA_FIN, desde, opt)
+            r = self._recorrer(temp_fin, desde, opt, pesos=pesos)
             self.modelo.eval()
-            v = self._recorrer(config.TEMP_VALIDA)["nll"][config.TEMP_VALIDA]
-            tr = np.mean([r["nll"][t] for t in range(desde, config.TEMP_ENTRENA_FIN + 1)])
+            v = self._recorrer(temp_valida)["nll"][temp_valida]
+            tr = np.mean([r["nll"][t] for t in range(desde, temp_fin + 1)])
             historia.append({"epoca": ep + 1, "nll_entrena": tr, "nll_valida": v, "segundos": time.time() - t0})
             if verbose:
-                print(f"época {ep + 1:2d}  NLL entrena {tr:.4f}  valida 2024/25 {v:.4f}  ({time.time() - t0:.0f} s)", flush=True)
+                print(f"época {ep + 1:2d}  NLL entrena {tr:.4f}  valida {temp_valida}/{str(temp_valida + 1)[2:]} {v:.4f}"
+                      f"  ({time.time() - t0:.0f} s)", flush=True)
             if v < mejor - 1e-5:
                 mejor, mejor_estado, sin_mejora = v, copy.deepcopy(self.modelo.state_dict()), 0
             else:
@@ -298,4 +317,18 @@ class Entrenador:
         pr = probabilidades_lev(r["lambda_l"], r["lambda_v"], rho)
         out = pd.DataFrame({"partido_id": p["partido_id"].to_numpy(), "p_l": pr[:, 0], "p_e": pr[:, 1], "p_v": pr[:, 2],
                             "lambda_l": r["lambda_l"], "lambda_v": r["lambda_v"]})
+        self.rho_ = rho
         return out, {"H": r["H"].cpu(), "C": r["C"].cpu(), "ult": r["ult"].cpu()}
+
+
+def ensamblar(miembros: list[pd.DataFrame], rhos: list[float]) -> pd.DataFrame:
+    """Ensamble profundo: promedio de las distribuciones de marcador de los miembros.
+
+    Las probabilidades L–E–V y los goles esperados de la mezcla son los promedios de los
+    miembros. ``rho`` no se promedia: la mezcla no es un Poisson con Dixon–Coles, por eso la
+    NLL del ensamble se calcula con ``goles.nll_mezcla`` sobre las NLL de cada miembro.
+    """
+    base = miembros[0][["partido_id"]].copy()
+    for c in ["p_l", "p_e", "p_v", "lambda_l", "lambda_v"]:
+        base[c] = np.mean([m[c].to_numpy() for m in miembros], axis=0)
+    return base
