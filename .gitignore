@@ -1,0 +1,9 @@
+# Copias crudas pesadas: se descargan con el notebook 01 (la huella queda en data/raw/MANIFEST.json)
+data/raw/*.csv
+data/raw/football_data/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+.streamlit/secrets.toml
+.DS_Store
