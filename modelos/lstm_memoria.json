@@ -1,0 +1,17 @@
+{
+  "dim": 32,
+  "oculta_cabeza": 32,
+  "celda": "lstm",
+  "usar_tiros": true,
+  "proyeccion": true,
+  "lr": 0.003,
+  "peso_l2": 1e-05,
+  "tbptt": 26,
+  "sesgo_olvido": 1.5,
+  "temporadas_entrena": 5,
+  "epocas_max": 30,
+  "paciencia": 4,
+  "semilla": 2026,
+  "extra": {},
+  "nll_valida": 2.9158096762552654
+}
