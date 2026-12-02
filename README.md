@@ -1,10 +1,10 @@
 # Predictor de partidos de fútbol
 
-Trabajo semestral de Machine Learning y Business Intelligence (Universidad de Concepción, 2026-2). Integrantes: Maximiliano Ibáñez Bazán y Juan Pablo.
+Trabajo semestral de Machine Learning y Business Intelligence (Universidad de Concepción, 2026-2). Integrantes: Maximiliano Ibáñez Bazán y Juan Pablo Bahamonde Cepeda.
 
 El sistema pronostica local, empate y visita en las 5 grandes ligas europeas para un **apostador informado**, compara esos pronósticos con el mercado y sugiere apuestas solo cuando la ventaja supera un umbral. La fuerza de cada equipo y la ventaja de local son **estados que evolucionan en el tiempo dentro del modelo**. Un Random Forest con variables construidas a mano corre en paralelo para medir cuánto aporta ese enfoque.
 
-La **plataforma para el usuario** es la página *Próximos partidos* de la app: partidos por jugar con cuotas, probabilidades, riesgo y recomendación (ver "Plataforma: próximos partidos"). Los resultados se exploran en el **[tablero de BI](https://claude.ai/artifact/GB1JvMLxVGs6o2HtM4QMM4)** (ver "Tablero de BI").
+La **plataforma para el usuario** es la página *Próximos partidos* de la app: partidos por jugar con cuotas, probabilidades, riesgo y recomendación (ver "Plataforma: próximos partidos"). Los resultados se exploran en la página *Tablero de BI* de la misma app (ver "Tablero de BI").
 
 ## Resultados
 
@@ -80,9 +80,10 @@ flowchart TD
     D --> V[06 · Evaluación y capa de decisión<br/>RPS, Diebold–Mariano, inclusión, Kelly]
     V --> D
     D --> AN[07 · Anexo: amplitud y sobreajuste<br/>origen móvil, brecha ajustada, deriva]
-    D --> APP[App Streamlit<br/>Próximos partidos · Ficha del equipo · Desempeño · Backtest]
+    D --> APP[App Streamlit<br/>Próximos partidos · Tablero de BI · Ficha del equipo · Desempeño · Backtest]
     FD[football-data.co.uk<br/>calendario con cuotas y resultados nuevos] -.->|Actualizar, sin reentrenar| APP
-    D --> TB[08 · Tablero de BI<br/>14 tablas JSON con su código → página de Claude]
+    D --> TB[08 · Datos del tablero de BI<br/>14 tablas JSON con su código]
+    TB --> APP
     V --> MON[Monitoreo<br/>RPS móvil frente al mercado, alertas]
     MON -.->|dispara el ETL de la semana siguiente| E
 ```
@@ -109,7 +110,7 @@ Al actualizar, la app agrega los resultados nuevos de la temporada y actualiza l
 
 ## Tablero de BI
 
-El tablero es la representación final de la respuesta al problema que pide el enunciado: **[abrir el tablero](https://claude.ai/artifact/GB1JvMLxVGs6o2HtM4QMM4)** (privado hasta que se comparta desde la página).
+El tablero es la representación final de la respuesta al problema que pide el enunciado. Es la página *Tablero de BI* de la app (`streamlit run app/app.py`), con cinco pestañas:
 
 | Pestaña | Pregunta que responde | Contenido |
 | --- | --- | --- |
@@ -119,7 +120,7 @@ El tablero es la representación final de la respuesta al problema que pide el e
 | Monitoreo | ¿El modelo se está alejando del mercado? | RPS móvil de 300 partidos con alerta y temporada en curso 2026/27 |
 | Partidos | ¿Qué dice el modelo de un partido o equipo? | Probabilidades del modelo y del mercado, resultado y sugerencia, con filtros |
 
-Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 14 archivos JSON en `reportes/tablero/`, cada uno con el código que lo generó y su tabla de origen, así que cada cifra del tablero se puede rastrear hasta la base. El código de la página está en `tablero/` (`index.html`, `graficos.js` con d3 y `secciones.js`). Los datos son copias fijas: para actualizar el tablero se vuelve a ejecutar el notebook 08 y se reemplazan los archivos.
+Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 14 archivos JSON en `reportes/tablero/`, cada uno con el código que lo generó y su tabla de origen. Cada sección del tablero tiene un desplegable *Origen de los datos* que muestra ese código, así que cada cifra se puede rastrear hasta la base. El código de la página está en `app/tablero_bi.py` y solo lee esos archivos: para actualizar el tablero se vuelve a ejecutar el notebook 08.
 
 ## Estructura del repositorio
 
@@ -143,8 +144,9 @@ Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 1
 │   ├── tablero.py                # tablas del tablero de BI (v1.3)
 │   ├── proximos.py               # plataforma: datos en vivo, pronósticos sin reentrenar, riesgo y recomendación (v1.4)
 │   └── metricas.py  evaluacion.py  decision.py
-├── app/app.py                    # app Streamlit: Próximos partidos, Ficha del equipo, Desempeño, Backtest
-├── tablero/                      # código de la página del tablero de BI (HTML y d3)
+├── app/
+│   ├── app.py                    # app Streamlit: Próximos partidos, Tablero de BI, Ficha del equipo, Desempeño, Backtest
+│   └── tablero_bi.py             # página Tablero de BI: lee reportes/tablero/ (v1.5)
 ├── data/
 │   ├── raw/MANIFEST.json         # URL, fecha y huella SHA-256 de la copia cruda
 │   ├── manual/                   # tabla maestra de nombres y correcciones, con fuente
@@ -162,7 +164,7 @@ Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 1
 ```bash
 pip install -r requirements.txt
 python run_pipeline.py          # ejecuta los notebooks 01 a 09 (unos 20 minutos en una CPU de 2 núcleos, reutilizando los estudios guardados)
-streamlit run app/app.py        # app; en Próximos partidos, "Actualizar desde internet" trae el calendario con cuotas
+streamlit run app/app.py        # app y tablero de BI; en Próximos partidos, "Actualizar desde internet" trae el calendario con cuotas
 pytest                          # pruebas
 ```
 
@@ -211,7 +213,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | Usuario | Qué decide | Qué usa |
 | --- | --- | --- |
 | Apostador informado (principal) | Si apostar, a qué resultado y cuánto | Próximos partidos |
-| Servicio de pronósticos | Qué partidos publicar y con qué confianza | Desempeño |
+| Servicio de pronósticos | Qué partidos publicar y con qué confianza | Desempeño y Tablero de BI |
 | Analista o periodista deportivo | Cómo cambia la fuerza de un equipo | Ficha del equipo |
 
 | Riesgo | Mitigación |
@@ -238,6 +240,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | v1.2 | 02/12/2026 | Regla de apuesta con respaldo teórico (condición de Kelly y Reality Check de White), probada con un backtest de 2016/17 a 2024/25 con pronósticos fuera de muestra; se adopta porque la anterior perdió 225 unidades y la nueva no apuesta. Decisión D21 |
 | v1.3 | 02/12/2026 | Tablero de BI con 5 pestañas (Resumen, Modelos, Apuestas, Monitoreo y Partidos), alimentado por 14 tablas que exporta el notebook 08 con su código de origen. Decisión D22 |
 | v1.4 | 02/12/2026 | Plataforma de próximos partidos en la app: calendario y resultados nuevos de football-data, pronósticos sin reentrenar, índice de riesgo de 1 a 10 validado fuera de muestra y recomendación con monto (notebook 09). Decisión D23 |
+| v1.5 | 02/12/2026 | El tablero de BI pasa a ser una página de la app Streamlit (`app/tablero_bi.py`) que lee los mismos 14 archivos del notebook 08: todo corre desde el repositorio. Pruebas automáticas que cargan cada archivo del tablero y ejecutan cada página de la app. Decisión D24 |
 
 El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisiones.md`](docs/decisiones.md). El cumplimiento de los objetivos del enunciado está en [`docs/cumplimiento_objetivos.md`](docs/cumplimiento_objetivos.md).
 

@@ -161,6 +161,26 @@ def test_tablero_deja_valores_validos_para_json():
     assert tablero._limpiar(0.123456789, 3) == 0.123
 
 
+def test_tablero_lee_cada_archivo_exportado():
+    from predictor import tablero
+    for nombre in tablero.TABLAS:
+        filas, meta = tablero.leer(nombre)
+        assert len(filas) > 0, nombre
+        assert any(m.get("type") == "code" for m in meta), nombre
+    partidos, _ = tablero.leer("partidos")  # archivo en columnas: debe quedar una fila por partido
+    assert {"partido_id", "p_l", "p_e", "p_v"} <= set(partidos.columns)
+    assert partidos.partido_id.is_unique
+
+
+@pytest.mark.parametrize("pagina", ["Tablero de BI", "Ficha del equipo", "Desempeño", "Backtest"])
+def test_app_muestra_cada_pagina_sin_errores(pagina):
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(str(config.RAIZ / "app" / "app.py"), default_timeout=120)
+    app.run()
+    app.sidebar.radio[0].set_value(pagina).run()
+    assert not app.exception, [e.value for e in app.exception]
+
+
 def test_riesgo_es_la_perdida_pesimista_en_deciles():
     from predictor import proximos
     assert proximos.riesgo(np.array([0.95, 0.90, 0.50, 0.30, 0.05])).tolist() == [1, 1, 5, 7, 10]
