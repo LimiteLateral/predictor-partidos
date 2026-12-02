@@ -8,7 +8,7 @@ Documento pedido en las instrucciones adicionales del enunciado ("Trabajo BI-ML 
 | --- | --- | --- |
 | Conceptualizar un problema o necesidad que se aborde con un flujo de análisis de datos | Apostador informado que necesita probabilidades mejores que las del mercado y una regla de apuesta | README, "Problema y solución"; planteamiento revisado |
 | Conceptualizar una solución concreta e indicar herramientas | Pipeline ETL → DuckDB → modelos → capa de decisión → Streamlit; Python, PyTorch (CUDA), scikit-learn, numba, DuckDB, Streamlit | README, "Arquitectura" y `requirements.txt` |
-| Estrategia multietapa: exploración descriptiva → modelos ML/DL → prototipo | 01 describe los datos; 02–05 estiman controles, Poisson dinámico, LSTM y Random Forest; 06 evalúa y define la capa de decisión; 07 analiza la amplitud hacia atrás y el sobreajuste; 08 exporta los datos del tablero de BI; la app es el prototipo | `notebooks/01` a `08`, `app/app.py`, `tablero/` |
+| Estrategia multietapa: exploración descriptiva → modelos ML/DL → prototipo | 01 describe los datos; 02–05 estiman controles, Poisson dinámico, LSTM y Random Forest; 06 evalúa y define la capa de decisión; 07 analiza la amplitud hacia atrás y el sobreajuste; 08 exporta los datos del tablero de BI; 09 valida la plataforma; la app es el prototipo funcional (página Próximos partidos: partidos por jugar con cuotas, probabilidades, riesgo y recomendación) | `notebooks/01` a `09`, `app/app.py`, `tablero/` |
 | Entregar la solución como paquete de herramientas y flujo | Paquete `predictor/`, notebooks numerados y `run_pipeline.py`, que ejecuta todo en orden | Raíz del repositorio |
 | Reflexión final y defensa | Resultados, hipótesis y limitaciones | README, "Resultados" y "Limitaciones"; `reportes/resultados.md` |
 
@@ -28,7 +28,7 @@ Documento pedido en las instrucciones adicionales del enunciado ("Trabajo BI-ML 
 | --- | --- |
 | Repositorio con archivos de trabajo | Este repositorio |
 | README con historial de versión y decisiones técnicas y metodológicas | README, "Historial de versiones"; `docs/decisiones.md` |
-| Presentación con demo | Demo: `streamlit run app/app.py` (páginas Próxima fecha, Ficha del equipo, Desempeño y Backtest) y el tablero de BI |
+| Presentación con demo | Demo: `streamlit run app/app.py` (páginas Próximos partidos, Ficha del equipo, Desempeño y Backtest; la demostración sin internet sirve si no hay conexión) y el tablero de BI |
 | Control de versión de códigos y bases de datos | Git; `data/predictor.duckdb` y `data/processed/` versionados; copia cruda descrita en `data/raw/MANIFEST.json` |
 | Validar decisiones técnicas con el profesor | Preguntas del planteamiento revisado; sugerencias incorporadas: LSTM (v0.3) y Random Forest (v0.4) |
 | Registro de decisiones (issues o README) | `docs/decisiones.md`, con formato listo para abrir como issues |

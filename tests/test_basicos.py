@@ -159,3 +159,39 @@ def test_tablero_deja_valores_validos_para_json():
     assert tablero._limpiar(np.bool_(True)) is True
     assert isinstance(tablero._limpiar(np.int64(3)), int)
     assert tablero._limpiar(0.123456789, 3) == 0.123
+
+
+def test_riesgo_es_la_perdida_pesimista_en_deciles():
+    from predictor import proximos
+    assert proximos.riesgo(np.array([0.95, 0.90, 0.50, 0.30, 0.05])).tolist() == [1, 1, 5, 7, 10]
+
+
+def test_plataforma_lee_csv_de_football_data():
+    from predictor import proximos
+    texto = ("﻿Div,Date,Time,HomeTeam,AwayTeam,Referee,B365H,B365D,B365A\n"
+             "E0,05/12/2026,15:00,Arsenal,Chelsea,,2.10,3.40,3.60\n"
+             "E2,05/12/2026,15:00,Barnsley,Wigan,,2.00,3.30,3.80\n")
+    d = proximos.normalizar(proximos.leer_csv(texto.encode("utf-8")))
+    assert len(d) == 1 and d.loc[0, "liga"] == "E0"
+    assert d.loc[0, "fecha"] == pd.Timestamp("2026-12-05") and d.loc[0, "hora"] == "15:00:00"
+    assert d.loc[0, "temporada"] == 2026 and d.loc[0, "b365_v"] == 3.60 and np.isnan(d.loc[0, "goles_local"])
+
+
+def test_plataforma_agrega_resultados_y_calendario():
+    from predictor import db, proximos
+    p, cu = db.partidos(), db.leer("select * from cuotas")
+    v = int(p["ventana"].max()) - 1
+    base = p[p["ventana"] < v - 1]
+    cols = ["liga", "temporada", "fecha", "hora", "local", "visita", "goles_local", "goles_visita", "goles_local_ht",
+            "goles_visita_ht", "tiros_local", "tiros_visita", "arco_local", "arco_visita", "rojas_local", "rojas_visita"]
+    res = p[p["ventana"] == v - 1].merge(cu, on="partido_id")[cols + ["b365_l", "b365_e", "b365_v", "max_l", "max_e", "max_v"]]
+    cal = p[p["ventana"] == v].merge(cu, on="partido_id")[cols + ["b365_l", "b365_e", "b365_v", "max_l", "max_e", "max_v"]]
+    cal = cal.assign(goles_local=np.nan, goles_visita=np.nan)
+    ext, cu2, futuros, _ = proximos.extender(base, cu, res, cal, cal["fecha"].min())
+    assert len(ext) == len(base) + len(res) + len(cal) and len(futuros) == len(cal)
+    assert ext.loc[ext["partido_id"].isin(futuros), "ventana"].nunique() == 1
+    assert ext.loc[ext["partido_id"].isin(futuros), "ventana"].iloc[0] == ext["ventana"].max()
+    assert ext["partido_id"].is_unique and set(futuros) <= set(cu2["partido_id"])
+    # los resultados que la base ya tiene no se agregan dos veces
+    ext2, _, _, _ = proximos.extender(ext[~ext["partido_id"].isin(futuros)], cu2, res, cal.iloc[:0], cal["fecha"].min())
+    assert len(ext2) == len(base) + len(res)
