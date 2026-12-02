@@ -1,0 +1,11 @@
+grupo,variables,aumento_log_loss,desv
+elo,"elo_l, elo_v, dif_elo",0.0897337153020572,0.004889784761608714
+forma_larga,"pct_victorias_6m_l, pct_victorias_6m_v, pct_empates_6m_l, pct_empates_6m_v, dif_victorias_6m",0.006821408504920723,0.0017121412454916352
+tabla,"posicion_l, posicion_v, jornada_l, jornada_v, dif_posicion",0.00439293818995381,0.0009655765189886438
+tiros_al_arco,"arco_f9_l, arco_f9_v, arco_c9_l, arco_c9_v",0.002656931565510878,0.00037973821308460694
+forma_corta,"ppg9_l, ppg9_v, gf9_l, gf9_v, gc9_l, gc9_v, dif_ppg9",0.0009426282870774294,0.0005219702262702489
+descanso,"descanso_l, descanso_v",0.00010474643732960587,5.7993973500812554e-05
+rivales_recientes,"elo_rivales9_l, elo_rivales9_v",9.059066084144973e-05,8.112349327351104e-05
+ascendido,"ascendido_l, ascendido_v",7.746734479388006e-05,1.55930765285203e-05
+ultimo_partido,"ult_pts_l, ult_pts_v, ult_dg_l, ult_dg_v",3.303032546078111e-05,4.141561552104893e-05
+liga,"liga_E0, liga_SP1, liga_I1, liga_D1, liga_F1",3.974948894280849e-06,6.279313628573019e-06

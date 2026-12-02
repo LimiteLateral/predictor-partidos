@@ -1,0 +1,10 @@
+{
+  "max_features": "0.33",
+  "min_samples_leaf": "200",
+  "n_corto": "9",
+  "log_loss": "0.9960595723600981",
+  "segundos": "6.028132438659668",
+  "calibracion": "ninguna",
+  "temporadas_entrena": 3,
+  "n_estimators": 500
+}

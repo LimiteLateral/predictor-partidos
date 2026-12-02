@@ -1,0 +1,4 @@
+temporadas_entrena,log_loss,elegible
+3,0.9960249078180197,True
+5,0.9960595723600981,True
+todas desde 2014/15,0.9944708929858098,False
