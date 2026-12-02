@@ -151,3 +151,11 @@ def test_condicion_de_kelly_es_la_diferencia_de_log_loss():
     yy = np.where(y == 2, 0, np.where(y == 1, 1, 2))
     crecimiento = np.mean(np.log(ruido[np.arange(2000), yy] / q[np.arange(2000), yy]))
     assert crecimiento == pytest.approx(peor["crecimiento_teorico"], rel=1e-9)
+
+
+def test_tablero_deja_valores_validos_para_json():
+    from predictor import tablero
+    assert tablero._limpiar(float("nan")) is None
+    assert tablero._limpiar(np.bool_(True)) is True
+    assert isinstance(tablero._limpiar(np.int64(3)), int)
+    assert tablero._limpiar(0.123456789, 3) == 0.123
