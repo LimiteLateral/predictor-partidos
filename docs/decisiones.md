@@ -1,0 +1,80 @@
+# Registro de decisiones técnicas y metodológicas
+
+Cada decisión puede abrirse como un *issue* de GitHub (título = encabezado, cuerpo = el texto), como sugiere el enunciado del trabajo. Las fechas corresponden a cuándo se tomó la decisión.
+
+## D1 · El tiempo entra dentro del modelo, no como columna (22/10/2026)
+- **Contexto:** observación docente tras el avance del 08/10: los modelos eran inconsistentes con la pregunta, porque el tiempo entraba como variables rezagadas.
+- **Decisión:** la fuerza de cada equipo y la ventaja de local son estados que se actualizan tras cada partido (M1 LSTM con memoria y M2 Poisson dinámico).
+- **Alternativas descartadas:** logit multinomial y LightGBM con variables rezagadas.
+- **Fuentes:** Koopman y Lit (2019); Wooldridge (2016, §10-1, §11-3).
+
+## D2 · LSTM con memoria por equipo como modelo principal (25/11/2026)
+- **Contexto:** sugerencia del profesor de usar LSTM o redes recurrentes.
+- **Decisión:** memoria (h, c) por equipo al estilo JODIE/TGN, proyectada por días sin jugar; cabeza que entrega λ local y λ visita.
+- **Por qué no una LSTM sobre ventanas fijas:** la memoria por equipo procesa toda la historia y no exige elegir el largo de la ventana. Queda como plan B; no fue necesario.
+- **Fuentes:** Kumar et al. (2019); Rossi et al. (2020); ISLR §10.5.
+
+## D3 · Poisson dinámico como referencia estadística (25/11/2026)
+- **Decisión:** se mantiene el modelo score-driven, con 8 hiperparámetros estimados por verosimilitud un paso adelante.
+- **Por qué:** con unos 18 mil partidos de entrenamiento, una red no tiene garantía de superar a un modelo simple (ISLR §10.6; Yeung et al., 2024). Si la LSTM no lo supera, ese también es un resultado.
+
+## D4 · Random Forest con extracción de características en paralelo (26/11/2026)
+- **Contexto:** recomendación del profesor.
+- **Decisión:** M3 resume el pasado en variables (último partido, últimos 5, últimos 6 meses, tabla, Elo, descanso). Sirve como comparación: la hipótesis H2 mide si llevar el tiempo dentro del modelo mejora frente a buenos resúmenes.
+- **Ajustes a la lista original:** sale "último mes" (repite los últimos 5) y los resultados individuales 2 a 5; "promedio de victorias" se mantiene en 6 meses y se suma el % de empates; se agregan Elo, rivales recientes, descanso y diferencias. No entran H2H, "sin público" ni cuotas.
+- **Fuentes:** clase 5 (Random Forest, `max_features`, `min_samples_leaf`); Berrar et al. (2019); Hubáček et al. (2019b); Bunker et al. (2024).
+
+## D5 · Regla de temporada con corte especial en 2020 (08/10/2026, ETL v1)
+- **Decisión:** temporada = año de inicio, con corte el 1 de julio; en 2020 el corte es el 10 de agosto.
+- **Por qué:** la base no trae temporada y 2019/20 terminó en julio y agosto de 2020.
+
+## D6 · Tabla maestra de nombres (02/12/2026)
+- **Decisión:** `data/manual/nombres_equipos.csv` unifica MGladbach → M'gladbach y Nottm Forest → Nott'm Forest.
+- **Por qué:** la base cambia esos nombres a mitad de 2024/25; sin la tabla, la validación detectaba 21 equipos en la Premier y 19 en la Bundesliga.
+
+## D7 · Corrección manual del partido faltante (02/12/2026)
+- **Decisión:** se agrega Mónaco 2–4 PSG (18/12/2024, Ligue 1 2024/25) desde `data/manual/correcciones_partidos.csv`, con su fuente.
+
+## D8 · Momento de decisión: cuota pre-cierre y ventanas de decisión (22/10/2026)
+- **Decisión:** el pronóstico se congela con la cuota pre-cierre de football-data (viernes en la tarde para viernes a lunes; martes en la tarde para martes a jueves). Todo pronóstico usa solo resultados de ventanas anteriores.
+- **Por qué:** el avance mezclaba "1 hora antes" y "24 horas antes", y apostar al cierre deja el CLV en cero por definición.
+
+## D9 · Vara de mercado con el método de Shin (22/10/2026)
+- **Decisión:** las probabilidades del mercado se obtienen con Shin, no con normalización proporcional.
+- **Evidencia propia (notebook 02):** para cuotas sobre 8, la proporcional da 8,4%, Shin 7,5% y la frecuencia observada es 7,7%.
+- **Limitación:** la base no trae cuotas de cierre; la vara es Bet365 pre-cierre. Con los CSV de football-data (notebook 01, sección 2) se habilitan Pinnacle de cierre y el CLV.
+
+## D10 · Validación temporal secuencial y prueba única (22/10/2026)
+- **Decisión:** calentamiento 2007/08–2013/14, entrenamiento 2014/15–2023/24, validación 2024/25 (parada temprana, selección de modelo y umbral), prueba única 2025/26.
+- **Disciplina aplicada:** todas las elecciones de hiperparámetros se hicieron sin mirar 2025/26 (ajuste de la LSTM, ξ del Dixon–Coles, K del Elo, búsqueda y calibración del bosque).
+
+## D11 · RPS como métrica principal, log-loss como secundaria, ROI solo descriptivo (22/10/2026)
+- **Por qué:** detectar un ROI real de 5% a cuota 3,0 con 80% de potencia exige unas 6.400 apuestas; una temporada tiene 1.752 partidos.
+- **Pruebas:** Diebold–Mariano unilateral con corrección de Holm; prueba de inclusión de Fair y Shiller (1990) con un logit ordinal.
+
+## D12 · Señal de tiros al arco en vez de xG (02/12/2026)
+- **Decisión:** Understat no es accesible para descarga automática; se usa el plan B del planteamiento: tiros al arco × goles por tiro al arco de la liga.
+- **Resultado:** en M2, el peso estimado de los goles es w = 0,56, así que los tiros al arco aportan el 44% de la señal.
+
+## D13 · Ajuste de la LSTM elegido solo con 2024/25 (02/12/2026)
+- **Decisión:** memoria de 32 dimensiones, retropropagación truncada de 26 ventanas y sesgo inicial de 1,5 en la compuerta de olvido (variante D de 7, `reportes/ajuste_lstm_validacion.csv`, con el tope de 5 temporadas).
+- **Por qué:** con retropropagación de 8 ventanas y sin sesgo de olvido, la red retenía peor la fuerza de un equipo entre temporadas.
+
+## D14 · Calibración del bosque: se compara con no calibrar (26/11/2026, ajustada el 02/12/2026)
+- **Plan original:** `CalibratedClassifierCV(FrozenEstimator(bosque))` con una temporada no vista, porque un bosque promedia muchos árboles y casi nunca predice probabilidades cercanas a 0 o 1 (Niculescu-Mizil y Caruana, 2005).
+- **Ajuste:** la elección incluye no calibrar y usar esa temporada para entrenar. Medido en 2023/24, sin mirar la validación: sin calibrar 0,9787 de log-loss, sigmoide 0,9801, isotónica 1,0000.
+- **Decisión:** el bosque final no se calibra. Con hojas de al menos 200 partidos sus probabilidades ya son suaves, y calibrar con una sola temporada (1.752 partidos) agrega ruido.
+- **Búsqueda:** una primera grilla dejó el óptimo en el borde (hojas de 200); se amplió a 300 y 500. Con el tope de 5 temporadas quedó `max_features = 0,33`, hojas de 200, forma corta de 9 partidos y 3 temporadas de entrenamiento (`reportes/rf_busqueda.csv`, `reportes/rf_amplitud.csv`).
+
+## D15 · Notebooks para el pipeline y funciones en un paquete (02/12/2026)
+- **Decisión:** cada etapa es un notebook numerado con resultados ejecutados; las funciones viven en `predictor/` porque las comparten los notebooks, las pruebas y la app de Streamlit. `run_pipeline.py` ejecuta todo en orden.
+
+## D16 · CUDA para la LSTM, CPU para el bosque (26/11/2026)
+- **Decisión:** la LSTM elige la GPU si existe (`torch.cuda.is_available()`), procesa en lote los partidos de cada ventana y fija el determinismo. El Random Forest de scikit-learn corre en CPU con todos los núcleos.
+- **Medición:** en CPU de 2 núcleos, una época de la LSTM toma unos 2 segundos, así que la GPU es opcional en este tamaño de datos.
+
+## D17 · Amplitud hacia atrás: tope de 5 temporadas, elegida por modelo (02/12/2026)
+- **Contexto:** los datos muy antiguos pueden no ayudar a pronosticar, porque el fútbol cambia: la ventaja de local cae con los años (notebook 03) y los planteles se renuevan. Decisión del equipo: a lo más 5 temporadas hacia atrás, y cada modelo puede usar una amplitud distinta.
+- **Decisión 1:** cada modelo estima sus parámetros con 3 o 5 temporadas, y elige por separado sin mirar la prueba: M1 y M2 con la NLL de 2024/25; M3 con los pliegues 2020/21–2022/23; el Elo elige K y la ventaja de local con 2019/20–2023/24. El Dixon–Coles estático usa 3 temporadas, y el de pesos descuenta la historia con una vida media de 347 días.
+- **Decisión 2:** 2007/08–2013/14 solo inicializan los estados (Elo, Poisson y memoria de la LSTM). No se usan para estimar parámetros, y su efecto se desvanece: en M2, la vida media de un resultado es de unos 27 partidos (~0,7 temporadas), y empezar el calentamiento en 2017/18 cambia la NLL de 2024/25 en 0,001.
+- **Literatura y evidencia propia:** [`docs/amplitud_hacia_atras.md`](amplitud_hacia_atras.md).

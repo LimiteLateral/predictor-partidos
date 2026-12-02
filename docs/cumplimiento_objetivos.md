@@ -1,0 +1,44 @@
+# Cumplimiento de los objetivos del enunciado
+
+Documento pedido en las instrucciones adicionales del enunciado ("Trabajo BI-ML 2026-1"). Cada fila indica dónde se cumple el objetivo o el criterio de la rúbrica.
+
+## Objetivos
+
+| Objetivo del enunciado | Cómo se cumple | Dónde |
+| --- | --- | --- |
+| Conceptualizar un problema o necesidad que se aborde con un flujo de análisis de datos | Apostador informado que necesita probabilidades mejores que las del mercado y una regla de apuesta | README, "Problema y solución"; planteamiento revisado |
+| Conceptualizar una solución concreta e indicar herramientas | Pipeline ETL → DuckDB → modelos → capa de decisión → Streamlit; Python, PyTorch (CUDA), scikit-learn, numba, DuckDB, Streamlit | README, "Arquitectura" y `requirements.txt` |
+| Estrategia multietapa: exploración descriptiva → modelos ML/DL → prototipo | 01 describe los datos; 02–05 estiman controles, Poisson dinámico, LSTM y Random Forest; 06 evalúa y define la capa de decisión; la app es el prototipo | `notebooks/01` a `06`, `app/app.py` |
+| Entregar la solución como paquete de herramientas y flujo | Paquete `predictor/`, notebooks numerados y `run_pipeline.py`, que ejecuta todo en orden | Raíz del repositorio |
+| Reflexión final y defensa | Resultados, hipótesis y limitaciones | README, "Resultados" y "Limitaciones"; `reportes/resultados.md` |
+
+## Actividad
+
+| Exigencia | Evidencia |
+| --- | --- |
+| Proceso ETL | Notebook 01: descarga con huella SHA-256, regla de temporada, tabla maestra de nombres, corrección con fuente, validación de conteos y llaves |
+| Arquitectura ML/DL | LSTM con memoria por equipo en PyTorch (notebook 04) y Random Forest (notebook 05) |
+| Entrenamiento y validación | Validación temporal secuencial; ajuste solo con 2024/25; prueba única 2025/26; pruebas de Diebold–Mariano e inclusión (notebook 06) |
+| Pipeline mantenible en el tiempo | Cada fecha agrega una actualización de estados sin reentrenar; base DuckDB; monitoreo de RPS frente al mercado con alerta; pruebas automáticas (`tests/`) |
+
+## Entregable e instrucciones adicionales
+
+| Exigencia | Evidencia |
+| --- | --- |
+| Repositorio con archivos de trabajo | Este repositorio |
+| README con historial de versión y decisiones técnicas y metodológicas | README, "Historial de versiones"; `docs/decisiones.md` |
+| Presentación con demo | Demo: `streamlit run app/app.py` (páginas Próxima fecha, Ficha del equipo, Desempeño y Backtest) |
+| Control de versión de códigos y bases de datos | Git; `data/predictor.duckdb` y `data/processed/` versionados; copia cruda descrita en `data/raw/MANIFEST.json` |
+| Validar decisiones técnicas con el profesor | Preguntas del planteamiento revisado; sugerencias incorporadas: LSTM (v0.3) y Random Forest (v0.4) |
+| Registro de decisiones (issues o README) | `docs/decisiones.md`, con formato listo para abrir como issues |
+
+## Rúbrica
+
+| Ítem | Dónde se responde |
+| --- | --- |
+| Formato general y fuentes referenciadas | README, "Referencias"; fuentes citadas en cada notebook |
+| Manejo del pipeline según decisiones metodológicas y de bases de datos | Notebook 01, README "Datos" (tablas de la base) y `docs/decisiones.md` |
+| Claridad del problema y la solución | README, "Problema y solución" |
+| Esquema de arquitectura BI/BA | README, "Arquitectura BI/BA" (diagrama) |
+| Usuarios potenciales y manejo de riesgos | README, "Usuarios y riesgos" |
+| Presentación clara y en tiempo | Pendiente: presentación del equipo con la demo de la app |
