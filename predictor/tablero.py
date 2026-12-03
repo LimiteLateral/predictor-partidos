@@ -3,7 +3,8 @@
 Cada función arma una tabla a partir de la base del proyecto (data/predictor.duckdb) y de los
 resultados guardados por los notebooks 01 a 07. ``exportar()`` escribe cada tabla como JSON
 ``{rows, meta}`` en reportes/tablero/; ``meta`` lleva el código de la función que la generó y la
-tabla de entrada, para que el tablero muestre de dónde sale cada número.
+tabla de entrada, para que el tablero muestre de dónde sale cada número. ``leer()`` carga un archivo
+exportado como DataFrame; la página *Tablero de BI* de la app (app/tablero_bi.py) usa solo esos archivos.
 """
 from __future__ import annotations
 
@@ -278,3 +279,13 @@ def exportar(salida=SALIDA) -> pd.DataFrame:
         (salida / f"{nombre}.json").write_text(json.dumps(contenido, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         resumen.append({"tabla": nombre, "filas": len(t), "kb": round((salida / f"{nombre}.json").stat().st_size / 1024, 1)})
     return pd.DataFrame(resumen)
+
+
+def leer(nombre: str, carpeta=SALIDA) -> tuple[pd.DataFrame, list[dict]]:
+    """Carga una tabla exportada por ``exportar()``: devuelve sus filas y su ``meta`` (código y entrada)."""
+    contenido = json.loads((carpeta / f"{nombre}.json").read_text(encoding="utf-8"))
+    if "columns" in contenido:
+        tabla = pd.DataFrame(contenido["data"], columns=contenido["columns"])
+    else:
+        tabla = pd.DataFrame(contenido["rows"])
+    return tabla, contenido.get("meta", [])

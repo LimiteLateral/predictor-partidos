@@ -1,14 +1,16 @@
-"""App Streamlit: Próximos partidos, Ficha del equipo, Desempeño y Backtest.
+"""App Streamlit: Próximos partidos, Tablero de BI, Ficha del equipo, Desempeño y Backtest.
 
 Uso: streamlit run app/app.py
 Lee la base data/predictor.duckdb que dejan los notebooks 01 a 09. La página Próximos partidos descarga
 el calendario y los resultados nuevos de football-data.co.uk y pronostica sin reentrenar (predictor/proximos.py).
+La página Tablero de BI lee los archivos que exporta el notebook 08 (app/tablero_bi.py).
 """
 import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -17,6 +19,7 @@ import plotly.graph_objects as go  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from predictor import config, db, proximos  # noqa: E402
+import tablero_bi  # noqa: E402
 
 st.set_page_config(page_title="Predictor de partidos de fútbol", layout="wide")
 
@@ -42,7 +45,7 @@ p, cu, pron, conf = cargar()
 ELEGIDO, UMBRAL, APOSTAR = conf["modelo"], float(conf["umbral"]), bool(conf["apostar"])
 
 st.sidebar.title("Predictor de partidos")
-pagina = st.sidebar.radio("Página", ["Próximos partidos", "Ficha del equipo", "Desempeño", "Backtest"])
+pagina = st.sidebar.radio("Página", ["Próximos partidos", "Tablero de BI", "Ficha del equipo", "Desempeño", "Backtest"])
 banca = st.sidebar.number_input("Banca disponible (CLP)", min_value=0, value=100_000, step=10_000)
 st.sidebar.caption(f"Modelo de decisión: {MODELOS.get(ELEGIDO, ELEGIDO)} · umbral de ventaja {UMBRAL:.0%} · "
                    "un cuarto de Kelly con tope de 2% de la banca.")
@@ -244,6 +247,10 @@ if pagina == "Próximos partidos":
                 c: st.column_config.NumberColumn(format="%.1f%%") for c in
                 ["Pérdida real", "Pérdida esperada (pesimista)", "Pérdida esperada según M1"]} | {
                 "Cuota media": st.column_config.NumberColumn(format="%.2f")})
+
+# ------------------------------------------------------------------------------------------- Tablero de BI
+elif pagina == "Tablero de BI":
+    tablero_bi.mostrar()
 
 # ------------------------------------------------------------------------------------------- Ficha del equipo
 elif pagina == "Ficha del equipo":
