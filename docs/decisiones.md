@@ -105,3 +105,10 @@ Cada decisión puede abrirse como un *issue* de GitHub (título = encabezado, cu
 - **Ajuste respecto de lo propuesto:** se había propuesto "H4 o ganancia clara"; la condición de Kelly reemplaza a H4 y se exigen ambas (`docs/regla_apuesta.md`). En los datos, ninguna condición se cumplió nunca, así que el resultado no depende de esa elección.
 - **Limitación:** la idea surgió después de ver la prueba 2025/26, que ya no sirve para evaluarla; su prueba limpia es la temporada en vivo 2026/27.
 
+## D22 · Tablero de BI con datos exportados y rastreables (03/12/2026, v1.3)
+- **Contexto:** el enunciado pide que el flujo llegue "hasta la representación final de la respuesta al problema", como solución de BI/BA. La app Streamlit es un prototipo operativo que hay que instalar y ejecutar; faltaba una vista que se comparta con un enlace, para quien no corre código.
+- **Decisión:** tablero en una página de Claude (https://claude.ai/artifact/GB1JvMLxVGs6o2HtM4QMM4) con 5 pestañas, alimentado por 14 tablas que exporta `predictor/tablero.py` (notebook 08). Cada cifra queda marcada con su archivo, columna y fila, y cada archivo lleva el código que lo generó y su tabla de origen. Los conteos derivados (días con alerta, temporadas con pérdida) son cálculos declarados con la fórmula visible.
+- **Alternativas:** Power BI o Tableau (habría que instalar otro programa o publicar los datos abiertamente para compartirlos, y se pierde el vínculo entre cada cifra y el código Python que la produjo); ampliar la app Streamlit (ya cubre el uso operativo, pero exige ejecutarla).
+- **Diseño:** primero la respuesta (frase de cabecera e indicadores), después el detalle por pestaña; el mercado como vara en todas las comparaciones; formatos en español; colores con significado fijo (rojo, peor que el mercado o pérdida; verde, mejora).
+- **Consecuencias:** los datos son copias fijas que se actualizan volviendo a ejecutar el notebook 08. Quien pueda abrir el tablero puede leer los archivos completos; no contienen datos personales.
+

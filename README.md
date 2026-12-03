@@ -4,6 +4,8 @@ Trabajo semestral de Machine Learning y Business Intelligence (Universidad de Co
 
 El sistema pronostica local, empate y visita en las 5 grandes ligas europeas para un **apostador informado**, compara esos pronósticos con el mercado y sugiere apuestas solo cuando la ventaja supera un umbral. La fuerza de cada equipo y la ventaja de local son **estados que evolucionan en el tiempo dentro del modelo**. Un Random Forest con variables construidas a mano corre en paralelo para medir cuánto aporta ese enfoque.
 
+Los resultados se exploran en el **[tablero de BI](https://claude.ai/artifact/GB1JvMLxVGs6o2HtM4QMM4)** (ver "Tablero de BI").
+
 ## Resultados
 
 Prueba única 2025/26 (1.752 partidos), con modelos, hiperparámetros y umbral fijados antes de mirarla. El detalle está en `reportes/resultados.md` y en el notebook 06.
@@ -79,11 +81,26 @@ flowchart TD
     V --> D
     D --> AN[07 · Anexo: amplitud y sobreajuste<br/>origen móvil, brecha ajustada, deriva]
     D --> APP[App Streamlit<br/>Próxima fecha · Ficha del equipo · Desempeño · Backtest]
+    D --> TB[08 · Tablero de BI<br/>14 tablas JSON con su código → página de Claude]
     V --> MON[Monitoreo<br/>RPS móvil frente al mercado, alertas]
     MON -.->|dispara el ETL de la semana siguiente| E
 ```
 
 Cada fecha solo agrega una actualización de estados y una fila de variables por partido; los modelos no se reentrenan dentro de la temporada. Eso hace barato mantener el pipeline en el tiempo.
+
+## Tablero de BI
+
+El tablero es la representación final de la respuesta al problema que pide el enunciado: **[abrir el tablero](https://claude.ai/artifact/GB1JvMLxVGs6o2HtM4QMM4)** (privado hasta que se comparta desde la página).
+
+| Pestaña | Pregunta que responde | Contenido |
+| --- | --- | --- |
+| Resumen | ¿Qué modelo pronostica mejor y conviene apostar? | Indicadores clave y RPS de cada modelo en validación y prueba |
+| Modelos | ¿La desventaja frente al mercado es estable? ¿Qué hipótesis se cumplen? | Distancia con el mercado por temporada y por liga, pruebas H1 a H4, ventana de historia |
+| Apuestas | ¿Cuándo apostar y qué habría pasado? | Condiciones de la regla R1, backtest 2016/17–2024/25, ventaja estimada frente a realizada, banca de 2025/26 |
+| Monitoreo | ¿El modelo se está alejando del mercado? | RPS móvil de 300 partidos con alerta y temporada en curso 2026/27 |
+| Partidos | ¿Qué dice el modelo de un partido o equipo? | Probabilidades del modelo y del mercado, resultado y sugerencia, con filtros |
+
+Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 14 archivos JSON en `reportes/tablero/`, cada uno con el código que lo generó y su tabla de origen, así que cada cifra del tablero se puede rastrear hasta la base. El código de la página está en `tablero/` (`index.html`, `graficos.js` con d3 y `secciones.js`). Los datos son copias fijas: para actualizar el tablero se vuelve a ejecutar el notebook 08 y se reemplazan los archivos.
 
 ## Estructura del repositorio
 
@@ -95,22 +112,25 @@ Cada fecha solo agrega una actualización de estados y una fila de variables por
 │   ├── 04_lstm_memoria.ipynb
 │   ├── 05_random_forest.ipynb
 │   ├── 06_evaluacion_decision.ipynb
-│   └── 07_amplitud_sobreajuste.ipynb   # anexo: más años y sobreajuste
+│   ├── 07_amplitud_sobreajuste.ipynb   # anexo: más años y sobreajuste
+│   └── 08_tablero_bi.ipynb       # exporta los datos del tablero de BI
 ├── predictor/                    # funciones compartidas por notebooks, app y pruebas
 │   ├── etl.py  cierre.py  db.py  config.py
 │   ├── elo.py  pi_ratings.py  dixon_coles.py  mercado.py  goles.py
 │   ├── poisson_dinamico.py  lstm_memoria.py  variables.py  random_forest.py
 │   ├── amplitud.py               # estudio de origen móvil y regla de decisión (v1.1)
 │   ├── regla_apuesta.py          # regla de apuesta con respaldo teórico y su backtest (v1.2)
+│   ├── tablero.py                # tablas del tablero de BI (v1.3)
 │   └── metricas.py  evaluacion.py  decision.py
 ├── app/app.py                    # app Streamlit
+├── tablero/                      # código de la página del tablero de BI (HTML y d3)
 ├── data/
 │   ├── raw/MANIFEST.json         # URL, fecha y huella SHA-256 de la copia cruda
 │   ├── manual/                   # tabla maestra de nombres y correcciones, con fuente
 │   ├── processed/                # 5 ligas limpias (csv.gz)
 │   └── predictor.duckdb          # base analítica versionada
 ├── modelos/                      # parámetros y pesos (LSTM, Poisson, Elo, Dixon–Coles, bosque)
-├── reportes/                     # tablas de ajuste, ablación, importancia y resultados
+├── reportes/                     # tablas de ajuste, ablación, importancia y resultados; tablero/ con los datos del tablero
 ├── docs/                         # decisiones, literatura, amplitud, regla de apuesta y cumplimiento de objetivos
 ├── tests/                        # pruebas con pytest
 └── run_pipeline.py               # ejecuta los notebooks en orden
@@ -120,7 +140,7 @@ Cada fecha solo agrega una actualización de estados y una fila de variables por
 
 ```bash
 pip install -r requirements.txt
-python run_pipeline.py          # ejecuta los notebooks 01 a 07 (unos 20 minutos en una CPU de 2 núcleos, reutilizando los estudios guardados)
+python run_pipeline.py          # ejecuta los notebooks 01 a 08 (unos 20 minutos en una CPU de 2 núcleos, reutilizando los estudios guardados)
 streamlit run app/app.py        # app de demostración
 pytest                          # pruebas
 ```
@@ -195,6 +215,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | v1.0 | 02/12/2026 | Implementación completa: notebooks 01–06, base DuckDB, app Streamlit, pruebas. Calentamiento desde 2007/08 y amplitud hacia atrás elegida por validación. Decisiones de implementación D6, D7 y D12–D17 en `docs/decisiones.md` |
 | v1.1 | 02/12/2026 | Revisión de literatura dentro y fuera del fútbol; estudio de origen móvil con 3 a 10 temporadas y regla declarada de antemano; la LSTM pasa a 10 temporadas ponderadas y ensamble de 5 redes, el bosque a 10 temporadas; se prueban y descartan cinco mejoras; anexo de sobreajuste (notebook 07). Decisiones D18–D20 |
 | v1.2 | 02/12/2026 | Regla de apuesta con respaldo teórico (condición de Kelly y Reality Check de White), probada con un backtest de 2016/17 a 2024/25 con pronósticos fuera de muestra; se adopta porque la anterior perdió 225 unidades y la nueva no apuesta. Decisión D21 |
+| v1.3 | 03/12/2026 | Tablero de BI con 5 pestañas (Resumen, Modelos, Apuestas, Monitoreo y Partidos), alimentado por 14 tablas que exporta el notebook 08 con su código de origen. Decisión D22 |
 
 El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisiones.md`](docs/decisiones.md). El cumplimiento de los objetivos del enunciado está en [`docs/cumplimiento_objetivos.md`](docs/cumplimiento_objetivos.md).
 
@@ -207,6 +228,7 @@ El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisi
 - **Prueba en vivo 2026/27:** para que sea válida, cada pronóstico debe registrarse con un commit antes de su fecha.
 - **Regla de apuesta de la v1.2:** se diseñó después de ver la prueba 2025/26, así que esa temporada ya no sirve para evaluarla; su respaldo es la teoría y el backtest 2016/17–2024/25, y su prueba limpia será la temporada en vivo 2026/27.
 - **Hiperparámetros del bosque:** se buscaron con ventanas de 5 temporadas y no se volvieron a buscar con 10.
+- **Tablero de BI:** lee copias fijas de los resultados, no la base en vivo; se actualiza al volver a ejecutar el notebook 08 y reemplazar los archivos.
 
 ## Referencias
 
