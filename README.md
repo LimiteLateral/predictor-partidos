@@ -4,7 +4,7 @@ Trabajo semestral de Machine Learning y Business Intelligence (Universidad de Co
 
 El sistema pronostica local, empate y visita en las 5 grandes ligas europeas para un **apostador informado**, compara esos pronósticos con el mercado y sugiere apuestas solo cuando la ventaja supera un umbral. La fuerza de cada equipo y la ventaja de local son **estados que evolucionan en el tiempo dentro del modelo**. Un Random Forest con variables construidas a mano corre en paralelo para medir cuánto aporta ese enfoque.
 
-Los resultados se exploran en el **[tablero de BI](https://claude.ai/artifact/GB1JvMLxVGs6o2HtM4QMM4)** (ver "Tablero de BI").
+La **plataforma para el usuario** es la página *Próximos partidos* de la app: partidos por jugar con cuotas, probabilidades, riesgo y recomendación (ver "Plataforma: próximos partidos"). Los resultados se exploran en el **[tablero de BI](https://claude.ai/artifact/GB1JvMLxVGs6o2HtM4QMM4)** (ver "Tablero de BI").
 
 ## Resultados
 
@@ -80,13 +80,32 @@ flowchart TD
     D --> V[06 · Evaluación y capa de decisión<br/>RPS, Diebold–Mariano, inclusión, Kelly]
     V --> D
     D --> AN[07 · Anexo: amplitud y sobreajuste<br/>origen móvil, brecha ajustada, deriva]
-    D --> APP[App Streamlit<br/>Próxima fecha · Ficha del equipo · Desempeño · Backtest]
+    D --> APP[App Streamlit<br/>Próximos partidos · Ficha del equipo · Desempeño · Backtest]
+    FD[football-data.co.uk<br/>calendario con cuotas y resultados nuevos] -.->|Actualizar, sin reentrenar| APP
     D --> TB[08 · Tablero de BI<br/>14 tablas JSON con su código → página de Claude]
     V --> MON[Monitoreo<br/>RPS móvil frente al mercado, alertas]
     MON -.->|dispara el ETL de la semana siguiente| E
 ```
 
 Cada fecha solo agrega una actualización de estados y una fila de variables por partido; los modelos no se reentrenan dentro de la temporada. Eso hace barato mantener el pipeline en el tiempo.
+
+## Plataforma: próximos partidos
+
+Prototipo funcional para el apostador (`streamlit run app/app.py`, página *Próximos partidos*; lógica en `predictor/proximos.py`, notebook 09). Para cada partido por jugar muestra:
+
+| Elemento | Cómo se obtiene |
+| --- | --- |
+| Partidos y cuotas | `fixtures.csv` de football-data.co.uk (cuotas de Bet365 del momento), descargado con el botón *Actualizar desde internet* |
+| Probabilidades L/E/V | M1 LSTM, el mejor modelo según la validación 2024/25 |
+| Apuesta candidata y ventaja | El resultado con mayor ventaja = p × cuota − 1 |
+| Riesgo de 1 a 10 | ⌈10 × probabilidad de perder⌉, con la menor probabilidad de ganar que dan M1, M2, M3 y el mercado (criterio maxmin; Gilboa y Schmeidler, 1989) |
+| Recomendación y monto | Apostar si la ventaja supera el umbral elegido en la validación (20%); un cuarto de Kelly con tope de 2% de la banca |
+
+Al actualizar, la app agrega los resultados nuevos de la temporada y actualiza los estados de M1, M2 y M3 **sin reentrenar**, como el resto del pipeline; los partidos por jugar forman una sola ventana final, así que cada pronóstico usa solo lo que se sabe hoy. Sin conexión se pueden subir los CSV a mano o usar la demostración (la fecha del 28 al 31 de agosto de 2026 como si fuera futura).
+
+**Validación.** (1) Con una fecha de la base como si fuera futura, la plataforma reproduce exactamente los pronósticos del pipeline (diferencia máxima 0 en M1 y M2, 10⁻¹⁶ en M3). (2) Con los pronósticos fuera de muestra de 2015/16–2024/25, la pérdida real de la apuesta candidata sube con el índice (de 24% en los niveles 2 y 3 a 93% en el 10) y coincide con la probabilidad pesimista en cada nivel, mientras que M1 solo la subestima en 4 a 7 puntos. Detalle en el notebook 09.
+
+**Supuesto de la recomendación.** Se recomienda apostar como si el modelo distinguiera las apuestas con valor, que es lo que pidió el equipo para el prototipo. La evidencia no lo respalda: la regla validada (R1) indica no apostar, y la app tiene un interruptor para aplicarla. Las apuestas que recomienda el umbral son, en 4 de cada 5 casos, de riesgo 8 a 10.
 
 ## Tablero de BI
 
@@ -113,7 +132,8 @@ Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 1
 │   ├── 05_random_forest.ipynb
 │   ├── 06_evaluacion_decision.ipynb
 │   ├── 07_amplitud_sobreajuste.ipynb   # anexo: más años y sobreajuste
-│   └── 08_tablero_bi.ipynb       # exporta los datos del tablero de BI
+│   ├── 08_tablero_bi.ipynb       # exporta los datos del tablero de BI
+│   └── 09_plataforma.ipynb       # plataforma de próximos partidos: validación y demostración
 ├── predictor/                    # funciones compartidas por notebooks, app y pruebas
 │   ├── etl.py  cierre.py  db.py  config.py
 │   ├── elo.py  pi_ratings.py  dixon_coles.py  mercado.py  goles.py
@@ -121,8 +141,9 @@ Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 1
 │   ├── amplitud.py               # estudio de origen móvil y regla de decisión (v1.1)
 │   ├── regla_apuesta.py          # regla de apuesta con respaldo teórico y su backtest (v1.2)
 │   ├── tablero.py                # tablas del tablero de BI (v1.3)
+│   ├── proximos.py               # plataforma: datos en vivo, pronósticos sin reentrenar, riesgo y recomendación (v1.4)
 │   └── metricas.py  evaluacion.py  decision.py
-├── app/app.py                    # app Streamlit
+├── app/app.py                    # app Streamlit: Próximos partidos, Ficha del equipo, Desempeño, Backtest
 ├── tablero/                      # código de la página del tablero de BI (HTML y d3)
 ├── data/
 │   ├── raw/MANIFEST.json         # URL, fecha y huella SHA-256 de la copia cruda
@@ -140,8 +161,8 @@ Los datos salen de `predictor/tablero.py`, que el notebook 08 ejecuta: escribe 1
 
 ```bash
 pip install -r requirements.txt
-python run_pipeline.py          # ejecuta los notebooks 01 a 08 (unos 20 minutos en una CPU de 2 núcleos, reutilizando los estudios guardados)
-streamlit run app/app.py        # app de demostración
+python run_pipeline.py          # ejecuta los notebooks 01 a 09 (unos 20 minutos en una CPU de 2 núcleos, reutilizando los estudios guardados)
+streamlit run app/app.py        # app; en Próximos partidos, "Actualizar desde internet" trae el calendario con cuotas
 pytest                          # pruebas
 ```
 
@@ -189,7 +210,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 
 | Usuario | Qué decide | Qué usa |
 | --- | --- | --- |
-| Apostador informado (principal) | Si apostar, a qué resultado y cuánto | Próxima fecha |
+| Apostador informado (principal) | Si apostar, a qué resultado y cuánto | Próximos partidos |
 | Servicio de pronósticos | Qué partidos publicar y con qué confianza | Desempeño |
 | Analista o periodista deportivo | Cómo cambia la fuerza de un equipo | Ficha del equipo |
 
@@ -216,6 +237,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | v1.1 | 02/12/2026 | Revisión de literatura dentro y fuera del fútbol; estudio de origen móvil con 3 a 10 temporadas y regla declarada de antemano; la LSTM pasa a 10 temporadas ponderadas y ensamble de 5 redes, el bosque a 10 temporadas; se prueban y descartan cinco mejoras; anexo de sobreajuste (notebook 07). Decisiones D18–D20 |
 | v1.2 | 02/12/2026 | Regla de apuesta con respaldo teórico (condición de Kelly y Reality Check de White), probada con un backtest de 2016/17 a 2024/25 con pronósticos fuera de muestra; se adopta porque la anterior perdió 225 unidades y la nueva no apuesta. Decisión D21 |
 | v1.3 | 03/12/2026 | Tablero de BI con 5 pestañas (Resumen, Modelos, Apuestas, Monitoreo y Partidos), alimentado por 14 tablas que exporta el notebook 08 con su código de origen. Decisión D22 |
+| v1.4 | 03/12/2026 | Plataforma de próximos partidos en la app: calendario y resultados nuevos de football-data, pronósticos sin reentrenar, índice de riesgo de 1 a 10 validado fuera de muestra y recomendación con monto (notebook 09). Decisión D23 |
 
 El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisiones.md`](docs/decisiones.md). El cumplimiento de los objetivos del enunciado está en [`docs/cumplimiento_objetivos.md`](docs/cumplimiento_objetivos.md).
 
@@ -229,6 +251,7 @@ El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisi
 - **Regla de apuesta de la v1.2:** se diseñó después de ver la prueba 2025/26, así que esa temporada ya no sirve para evaluarla; su respaldo es la teoría y el backtest 2016/17–2024/25, y su prueba limpia será la temporada en vivo 2026/27.
 - **Hiperparámetros del bosque:** se buscaron con ventanas de 5 temporadas y no se volvieron a buscar con 10.
 - **Tablero de BI:** lee copias fijas de los resultados, no la base en vivo; se actualiza al volver a ejecutar el notebook 08 y reemplazar los archivos.
+- **Plataforma:** depende de que football-data.co.uk publique el calendario (cuotas del fin de semana los viernes y de mitad de semana los martes, en la tarde del Reino Unido); entre medio puede no haber partidos por jugar. football-data no indica la zona horaria de la hora de inicio. Un equipo que la base nunca vio parte como un ascendido.
 
 ## Referencias
 

@@ -7,3 +7,5 @@ __pycache__/
 .pytest_cache/
 .streamlit/secrets.toml
 .DS_Store
+# Bosque de la plataforma: se entrena en el primer uso y depende de la versión de scikit-learn
+modelos/random_forest_*.joblib

@@ -1,7 +1,8 @@
-"""App Streamlit: Próxima fecha, Ficha del equipo, Desempeño y Backtest.
+"""App Streamlit: Próximos partidos, Ficha del equipo, Desempeño y Backtest.
 
 Uso: streamlit run app/app.py
-Lee la base data/predictor.duckdb que dejan los notebooks 01 a 06.
+Lee la base data/predictor.duckdb que dejan los notebooks 01 a 09. La página Próximos partidos descarga
+el calendario y los resultados nuevos de football-data.co.uk y pronostica sin reentrenar (predictor/proximos.py).
 """
 import sys
 from pathlib import Path
@@ -15,7 +16,7 @@ import plotly.express as px  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from predictor import config, db, decision  # noqa: E402
+from predictor import config, db, proximos  # noqa: E402
 
 st.set_page_config(page_title="Predictor de partidos de fútbol", layout="wide")
 
@@ -41,7 +42,7 @@ p, cu, pron, conf = cargar()
 ELEGIDO, UMBRAL, APOSTAR = conf["modelo"], float(conf["umbral"]), bool(conf["apostar"])
 
 st.sidebar.title("Predictor de partidos")
-pagina = st.sidebar.radio("Página", ["Próxima fecha", "Ficha del equipo", "Desempeño", "Backtest"])
+pagina = st.sidebar.radio("Página", ["Próximos partidos", "Ficha del equipo", "Desempeño", "Backtest"])
 banca = st.sidebar.number_input("Banca disponible (CLP)", min_value=0, value=100_000, step=10_000)
 st.sidebar.caption(f"Modelo de decisión: {MODELOS.get(ELEGIDO, ELEGIDO)} · umbral de ventaja {UMBRAL:.0%} · "
                    "un cuarto de Kelly con tope de 2% de la banca.")
@@ -49,7 +50,7 @@ if not APOSTAR:
     if conf.get("regla") == "R1":
         st.sidebar.warning("La regla de apuesta exige que el modelo pronostique mejor que el mercado y que la ganancia de "
                            "validación no se explique por haber elegido el mejor umbral (Reality Check). En 2024/25 no se "
-                           "cumple: la recomendación vigente es no apostar. La tabla muestra las ventajas solo como información.")
+                           "cumple: la recomendación vigente es no apostar. En Próximos partidos se puede activar o no.")
     else:
         st.sidebar.warning("La validación 2024/25 no mostró valor frente al mercado: la recomendación vigente es no apostar. "
                            "La tabla muestra las ventajas solo como información.")
@@ -60,38 +61,189 @@ def probs(modelo):
     return pron[pron.modelo == modelo].set_index("partido_id")[["p_l", "p_e", "p_v"]]
 
 
-# ------------------------------------------------------------------------------------------- Próxima fecha
-if pagina == "Próxima fecha":
-    st.header("Próxima fecha")
-    con_pron = p[p.partido_id.isin(probs(ELEGIDO).index) & (p.temporada >= config.TEMP_PRUEBA)]
-    ventanas = con_pron.groupby("ventana")["ventana_inicio"].first().sort_index(ascending=False)
-    etiqueta = {v: f"{pd.Timestamp(f).date()} ({'vie–lun' if pd.Timestamp(f).weekday() == 4 else 'mar–jue'})"
-                for v, f in ventanas.items()}
-    ven = st.selectbox("Ventana de decisión", list(ventanas.index), format_func=etiqueta.get)
-    st.caption("Demostración con la última ventana disponible en la base (2026/27). En operación, el ETL agrega "
-               "el calendario de la próxima fecha y las cuotas pre-cierre del viernes o martes.")
-    q = con_pron[con_pron.ventana == ven].merge(cu, on="partido_id")
-    pm = probs(ELEGIDO).loc[q.partido_id].to_numpy()
-    mk = probs("mercado_b365_shin").reindex(q.partido_id).to_numpy()
-    otros = np.stack([probs(m).reindex(q.partido_id).to_numpy() for m in ["M1_lstm", "M2_poisson_dinamico", "M3_random_forest"]])
-    rango = np.nanmax(otros, axis=0) - np.nanmin(otros, axis=0)
-    ap = decision.elegir_apuestas(pm, q[["b365_l", "b365_e", "b365_v"]].to_numpy(), UMBRAL)
-    if not APOSTAR:
-        ap["apuesta"] = False
-    f = (0.25 * (ap["p"] * ap["cuota"] - 1) / (ap["cuota"] - 1)).clip(0, 0.02)
-    tabla = pd.DataFrame({
-        "Fecha": q.fecha.dt.date, "Liga": q.liga.map(config.LIGAS), "Local": q.local, "Visita": q.visita,
-        "Modelo L/E/V": [f"{a:.0%} / {b:.0%} / {c:.0%}" for a, b, c in pm],
-        "Mercado L/E/V": ["—" if np.isnan(r).any() else f"{r[0]:.0%} / {r[1]:.0%} / {r[2]:.0%}" for r in mk],
-        "Desacuerdo entre modelos (pp)": (rango.max(axis=1) * 100).round(1),
-        "Cuotas Bet365": [f"{a:.2f} / {b:.2f} / {c:.2f}" for a, b, c in q[["b365_l", "b365_e", "b365_v"]].to_numpy()],
-        "Mejor ventaja": ap["ventaja"].map(lambda v: f"{v:+.1%}"),
-        "Sugerencia": np.where(ap["apuesta"], decision.RESULTADOS[ap["resultado_apostado"]], "No apostar"),
-        "Monto (CLP)": np.where(ap["apuesta"], (f * banca).round(-2), 0).astype(int),
+# ------------------------------------------------------------------------------------------- Próximos partidos
+if pagina == "Próximos partidos":
+    st.header("Próximos partidos")
+    st.caption(f"Partidos por jugar de las 5 ligas: cuotas de Bet365, probabilidades del mejor modelo "
+               f"({MODELOS.get(ELEGIDO, ELEGIDO)}, elegido en la validación 2024/25), riesgo de la apuesta candidata "
+               "y recomendación.")
+
+    def ejecutar(fn, **kw):
+        with st.status("Actualizando…", expanded=False) as estado:
+            try:
+                t, inf = fn(avance=lambda texto: estado.update(label=texto), **kw)
+            except Exception as e:  # noqa: BLE001 — se muestra al usuario
+                estado.update(label="No se pudo actualizar", state="error")
+                st.error(f"{type(e).__name__}: {e}")
+                return
+            estado.update(label=f"Listo: {inf.por_jugar} partidos por jugar", state="complete")
+        st.session_state["proximos"] = (t, inf.como_dict())
+
+    b1, b2, b3 = st.columns(3)
+    if b1.button("Actualizar desde internet", type="primary", width="stretch",
+                 help="Descarga de football-data.co.uk los resultados de la temporada y el calendario con cuotas, "
+                      "actualiza los modelos sin reentrenar y pronostica. Toma alrededor de un minuto."):
+        ejecutar(proximos.actualizar)
+    if b3.button("Demostración sin internet", width="stretch",
+                 help="Usa la última fecha completa de la base (28 al 31 de agosto de 2026) como si fuera futura y "
+                      "muestra además el resultado real."):
+        ejecutar(proximos.simular, guardar=True)
+    with b2.expander("Subir CSV de football-data"):
+        subidos = st.file_uploader("fixtures.csv y, si se quiere, los CSV de la temporada (E0, SP1, I1, D1, F1)",
+                                   type="csv", accept_multiple_files=True)
+        if subidos and st.button("Usar estos archivos"):
+            ejecutar(proximos.actualizar, archivos=subidos)
+
+    if "proximos" not in st.session_state:
+        st.session_state["proximos"] = proximos.cargar_guardado()
+    t, inf = st.session_state["proximos"]
+    if inf:
+        nuevos = ("" if str(inf.get("fuente", "")).startswith("demostración")
+                  else f" · {inf.get('resultados_nuevos', 0)} resultados nuevos incorporados a los modelos")
+        st.caption(f"Datos: {inf.get('fuente', '')} · actualizado {inf.get('actualizado', '')}{nuevos}.")
+        for aviso in inf.get("avisos") or []:
+            st.warning(aviso)
+    if t is None or not len(t):
+        st.info("Todavía no hay partidos por jugar cargados. football-data.co.uk publica las cuotas del fin de "
+                "semana los viernes en la tarde y las de mitad de semana los martes en la tarde (hora del Reino "
+                "Unido); entre medio, el calendario puede no traer partidos futuros. Mientras tanto, la "
+                "demostración muestra cómo se ve una fecha completa.")
+        st.stop()
+
+    demo = "resultado_real" in t.columns and t["resultado_real"].notna().any()
+    aplicar_r1 = st.toggle("Aplicar la regla validada R1", value=False,
+                           help="R1 solo deja apostar si el modelo pronostica mejor que el mercado y si la ganancia de "
+                                "validación pasa el Reality Check (notebook 06, sección 5). En 2024/25 no se cumple.")
+    if aplicar_r1:
+        st.info("Regla R1 activa: ningún modelo pronostica mejor que el mercado, así que no se recomienda ninguna "
+                "apuesta. Las ventajas y el riesgo quedan como información.")
+    else:
+        st.warning("Modo supuesto: se recomienda apostar cuando la ventaja de M1 supera el umbral elegido en la "
+                   f"validación ({UMBRAL:.0%}), como si el modelo distinguiera las apuestas con valor. La evidencia del "
+                   "proyecto no lo respalda: en el backtest 2016/17–2024/25 apostar así perdió dinero en 8 de 9 "
+                   "temporadas, y la regla validada (R1) indica no apostar.")
+
+    f1, f2, f3 = st.columns([2, 2, 1])
+    ligas = f1.multiselect("Ligas", sorted(t["liga_nombre"].unique()), placeholder="Todas")
+    riesgo_max = f2.slider("Riesgo máximo", 1, 10, 10)
+    solo_rec = f3.checkbox("Solo recomendadas", value=False, disabled=aplicar_r1)
+    v = t.copy()
+    v["recomienda"] = v["recomienda"].astype(bool) & (not aplicar_r1)
+    v["monto"] = np.where(v["recomienda"], (v["fraccion_banca"] * banca).round(-2), 0).astype(int)
+    if ligas:
+        v = v[v["liga_nombre"].isin(ligas)]
+    v = v[v["riesgo"] <= riesgo_max]
+    if solo_rec:
+        v = v[v["recomienda"]]
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Partidos", f"{len(v)}")
+    k2.metric("Apuestas recomendadas", f"{int(v['recomienda'].sum())}")
+    k3.metric("Monto sugerido (CLP)", f"{int(v['monto'].sum()):,}".replace(",", "."))
+    k4.metric("Riesgo medio de las recomendadas", f"{v.loc[v['recomienda'], 'riesgo'].mean():.1f}".replace(".", ",")
+              if v["recomienda"].any() else "—")
+
+    coma = lambda x, d=2: f"{x:.{d}f}".replace(".", ",")  # noqa: E731
+    vista = pd.DataFrame({
+        "Fecha": pd.to_datetime(v["fecha"]).dt.strftime("%d/%m") + " " + v["hora"].fillna("").astype(str).str[:5],
+        "Partido": v["local"] + " – " + v["visita"],
+        "Cuotas L · E · V": [f"{coma(a)} · {coma(b)} · {coma(c)}" for a, b, c in v[["b365_l", "b365_e", "b365_v"]].to_numpy()],
+        "M1 L · E · V": [f"{a:.0%} · {b:.0%} · {c:.0%}" for a, b, c in v[["p_l", "p_e", "p_v"]].to_numpy()],
+        "Apuesta candidata": v["candidata"] + " a " + v["cuota_candidata"].map(coma),
+        "Ventaja": v["ventaja"] * 100, "Riesgo": v["riesgo"].astype(int),
+        "Recomendación": np.where(v["recomienda"], "Apostar", "No apostar"), "Monto (CLP)": v["monto"],
+        "Liga": v["liga_nombre"],
     })
-    st.dataframe(tabla, hide_index=True, width="stretch")
-    st.caption("La sugerencia por defecto es no apostar. Solo se apuesta si la ventaja p × cuota − 1 supera el "
-               "umbral elegido en 2024/25. El desacuerdo entre M1, M2 y M3 indica la incertidumbre del pronóstico.")
+    if demo:
+        vista["Resultado real"] = v["marcador"] + " (" + v["resultado_real"].str.lower() + ")"
+
+    def color_riesgo(x):
+        tono = "26, 127, 55" if x <= 3 else ("191, 135, 0" if x <= 6 else "207, 34, 46")
+        return f"background-color: rgba({tono}, 0.16)"
+
+    estilo = (vista.style.map(lambda x: "color: #1a7f37; font-weight: 600" if x == "Apostar" else "",
+                              subset=["Recomendación"])
+              .map(color_riesgo, subset=["Riesgo"]))
+    st.dataframe(estilo, hide_index=True, width="stretch", column_config={
+        "Fecha": st.column_config.TextColumn("Fecha", help="Día y hora de inicio publicados por football-data.co.uk, "
+                                                          "que no indica la zona horaria."),
+        "Cuotas L · E · V": st.column_config.TextColumn(help="Cuotas de Bet365 para local, empate y visita."),
+        "M1 L · E · V": st.column_config.TextColumn(help="Probabilidades de M1 LSTM, el mejor modelo según la "
+                                                         "validación 2024/25."),
+        "Apuesta candidata": st.column_config.TextColumn(help="El resultado con mayor ventaja según M1, y su cuota."),
+        "Ventaja": st.column_config.NumberColumn(format="%+.1f%%", help="Probabilidad de M1 × cuota − 1: lo que M1 "
+                                                 "espera ganar por cada peso apostado, si sus probabilidades fueran "
+                                                 "correctas."),
+        "Riesgo": st.column_config.NumberColumn("Riesgo (1–10)", format="%d",
+                                                help="Probabilidad de perder la apuesta candidata en el escenario más "
+                                                     "pesimista entre M1, M2, M3 y el mercado: 1 es menos de 10%; "
+                                                     "10, más de 90%. Verde 1–3, ámbar 4–6, rojo 7–10."),
+        "Monto (CLP)": st.column_config.NumberColumn(format="$%d", help="Un cuarto de Kelly con tope de 2% de la "
+                                                     "banca indicada en la barra lateral."),
+    })
+
+    st.subheader("Detalle de un partido")
+    if not len(v):
+        st.caption("Ningún partido cumple los filtros.")
+    else:
+        opciones = list(v.index)
+        primera = int(np.flatnonzero(v["recomienda"].to_numpy())[0]) if v["recomienda"].any() else 0
+        idx = st.selectbox("Partido", opciones, index=primera, format_func=lambda i: (
+            f"{pd.Timestamp(v.at[i, 'fecha']):%d/%m} · {v.at[i, 'local']} – {v.at[i, 'visita']} ({v.at[i, 'liga_nombre']})"))
+        r = v.loc[idx]
+        fuentes = [("M1 LSTM", "", "#0068C9"), ("M2 Poisson dinámico", "m2_", "#83C9FF"),
+                   ("M3 Random Forest", "m3_", "#29B09D"), ("Mercado (Bet365 sin margen)", "mercado_", "#7D7D7D")]
+        fig = go.Figure()
+        for nombre, pref, color in fuentes:
+            fig.add_bar(name=nombre, x=["Local", "Empate", "Visita"], marker_color=color,
+                        y=[r[f"{pref}p_l"], r[f"{pref}p_e"], r[f"{pref}p_v"]])
+        fig.update_layout(barmode="group", yaxis_tickformat=".0%", height=320, margin=dict(t=40, b=10),
+                          title=f"{r['local']} – {r['visita']}: probabilidades por modelo", legend_title_text="")
+        c1, c2 = st.columns([3, 2])
+        c1.plotly_chart(fig, width="stretch")
+        dec = lambda x, d=0: f"{x:.{d}%}".replace(".", ",")  # noqa: E731
+        lineas = [
+            f"**Apuesta candidata:** {r['candidata'].lower()} a {r['cuota_candidata']:.2f}".replace(".", ",") + ".",
+            f"**Ventaja según M1:** {dec(r['p_candidata'], 1)} × {r['cuota_candidata']:.2f}".replace(".", ",")
+            + f" − 1 = {r['ventaja']:+.1%}".replace(".", ",") + ".",
+            f"**Riesgo {int(r['riesgo'])}/10:** el escenario más pesimista es el de {r['fuente_pesimista']}, que le da "
+            f"{dec(r['p_pesimista'])} de ganar; es decir, {dec(1 - r['p_pesimista'])} de perderla.",
+        ]
+        if aplicar_r1:
+            lineas.append("**Recomendación:** no apostar (regla R1 activa).")
+        elif r["recomienda"]:
+            lineas.append(f"**Recomendación:** apostar {int(r['monto']):,} CLP".replace(",", ".")
+                          + f" ({dec(r['fraccion_banca'], 1)} de la banca: un cuarto de Kelly, con tope de 2%).")
+        else:
+            lineas.append(f"**Recomendación:** no apostar; la ventaja no llega al umbral de {UMBRAL:.0%}.")
+        if demo:
+            lineas.append(f"**Resultado real:** {r['marcador']} ({r['resultado_real'].lower()}).")
+        c2.markdown("\n\n".join(lineas))
+
+    with st.expander("Cómo se calculan el riesgo y la recomendación"):
+        st.markdown(
+            "- **Probabilidades:** M1 LSTM, el modelo elegido en la validación 2024/25. M2 y M3 se usan para el "
+            "riesgo. Ningún modelo se reentrena: los resultados nuevos solo actualizan sus estados.\n"
+            "- **Apuesta candidata y ventaja:** el resultado con mayor ventaja = probabilidad de M1 × cuota − 1.\n"
+            f"- **Recomendación:** apostar si la ventaja supera {UMBRAL:.0%}, el umbral elegido en la validación; monto "
+            "de un cuarto de Kelly con tope de 2% de la banca.\n"
+            "- **Riesgo (1–10):** ⌈10 × probabilidad de perder⌉, con la menor de las probabilidades de ganar que dan "
+            "M1, M2, M3 y el mercado. Es el criterio maxmin para decidir con varios modelos plausibles (Gilboa y "
+            "Schmeidler, 1989): ante la duda, se mira el escenario menos favorable.")
+        val = cargar_tabla("riesgo_validacion") if "riesgo_validacion" in set(
+            db.leer("select table_name from information_schema.tables")["table_name"]) else None
+        if val is not None and len(val):
+            st.markdown("**Validación con pronósticos fuera de muestra (2015/16–2024/25):** la pérdida real sube con "
+                        "el índice y coincide con la probabilidad pesimista; la de M1 la subestima (las ventajas "
+                        "grandes son, sobre todo, errores del modelo).")
+            st.dataframe(pd.DataFrame({
+                "Riesgo": val["riesgo"], "Apuestas candidatas": val["apuestas"],
+                "Pérdida real": val["perdida_real"] * 100, "Pérdida esperada (pesimista)": val["perdida_pesimista"] * 100,
+                "Pérdida esperada según M1": val["perdida_m1"] * 100, "Cuota media": val["cuota_media"],
+            }), hide_index=True, column_config={
+                c: st.column_config.NumberColumn(format="%.1f%%") for c in
+                ["Pérdida real", "Pérdida esperada (pesimista)", "Pérdida esperada según M1"]} | {
+                "Cuota media": st.column_config.NumberColumn(format="%.2f")})
 
 # ------------------------------------------------------------------------------------------- Ficha del equipo
 elif pagina == "Ficha del equipo":
