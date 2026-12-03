@@ -122,3 +122,32 @@ def test_regla_conserva_la_base_si_no_hay_mejora_clara():
     assert elegida == "3"  # mejora en los 3 orígenes y no es ruido
     t, elegida = amplitud.regla(pd.concat(filas), "5", ["10"], "x")
     assert elegida == "5"  # gana en 2 de 3 orígenes por milésimas, pero es ruido: se queda la base
+
+
+def test_reality_check_distingue_ganancia_real_de_azar():
+    from predictor import regla_apuesta
+    rng = np.random.default_rng(3)
+    bloques = np.repeat(np.arange(300), 6)
+    azar = rng.normal(-0.05, 1, size=(1800, 8))  # ninguna regla gana en esperanza
+    assert regla_apuesta.reality_check(azar, bloques, B=500) > 0.5
+    real = azar.copy()
+    real[:, 3] += 0.2  # una regla con ganancia esperada clara
+    assert regla_apuesta.reality_check(real, bloques, B=500) < 0.05
+
+
+def test_condicion_de_kelly_es_la_diferencia_de_log_loss():
+    """Con cuotas justas, el crecimiento de Kelly es log-loss del mercado − log-loss del modelo."""
+    from predictor import regla_apuesta
+    rng = np.random.default_rng(4)
+    q = rng.dirichlet([4, 3, 3], size=2000)
+    y = np.array([rng.choice([2, 1, 0], p=fila) for fila in q])  # columnas: local, empate, visita
+    tabla = pd.DataFrame({"y": y, "m_l": q[:, 0], "m_e": q[:, 1], "m_v": q[:, 2]})
+    igual = regla_apuesta.superioridad(tabla.assign(p_l=q[:, 0], p_e=q[:, 1], p_v=q[:, 2]))
+    assert igual["crecimiento_teorico"] == pytest.approx(0.0, abs=1e-12)
+    ruido = rng.dirichlet([1, 1, 1], size=2000) * 0.3 + q * 0.7  # modelo peor: mezcla la verdad con ruido
+    peor = regla_apuesta.superioridad(tabla.assign(p_l=ruido[:, 0], p_e=ruido[:, 1], p_v=ruido[:, 2]))
+    assert peor["crecimiento_teorico"] < 0 and peor["p_superioridad"] > 0.9
+    # el crecimiento de apostar en proporción con cuotas justas coincide con la diferencia de log-loss
+    yy = np.where(y == 2, 0, np.where(y == 1, 1, 2))
+    crecimiento = np.mean(np.log(ruido[np.arange(2000), yy] / q[np.arange(2000), yy]))
+    assert crecimiento == pytest.approx(peor["crecimiento_teorico"], rel=1e-9)

@@ -38,7 +38,7 @@ def diebold_mariano(perdida_a: np.ndarray, perdida_b: np.ndarray) -> dict:
     d = d[~np.isnan(d)]
     n = len(d)
     se = d.std(ddof=1) / np.sqrt(n)
-    t = d.mean() / se
+    t = d.mean() / se if se > 0 else 0.0  # pronósticos idénticos: no hay evidencia en ningún sentido
     return {"n": n, "dif_media": d.mean(), "estadistico": t, "p_unilateral": stats.norm.cdf(t)}
 
 

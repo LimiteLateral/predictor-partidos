@@ -23,7 +23,8 @@ Prueba única 2025/26 (1.752 partidos), con modelos, hiperparámetros y umbral f
 - **H2, el tiempo dentro del modelo aporta:** solo como tendencia. La LSTM y el Poisson dinámico tienen menor RPS que el bosque (p = 0,063 y 0,068; 0,126 con Holm). Con 10 temporadas el bosque mejoró y la distancia se achicó (en la v1.0, el Poisson dinámico lo superaba con p = 0,026).
 - **H3, la red aporta:** no con significancia. Con más historia y un ensamble, la LSTM pasa al Poisson dinámico por 0,00015 de RPS en la prueba (p = 0,43): empatan, cuando en la v1.0 la red perdía.
 - **H4, información propia:** no. En ningún modelo el coeficiente frente al precio es positivo, así que ninguno aporta información que el mercado no tenga.
-- **Capa de decisión:** con la LSTM como modelo de decisión (la mejor en 2024/25), el umbral de 20% terminó la validación con una ganancia pequeña (ROI +1,5% en 370 apuestas; la banca con un cuarto de Kelly pasó de 100 a 116), así que la regla declarada en la v1.0 indicó apostar. En la prueba, las 310 apuestas perdieron 18,1% (IC 95%: −37,1% a +2,1%) y la banca cayó de 100 a 42. La ganancia de validación era azar: el umbral se eligió entre 8 con una sola temporada, y H4 ya indicaba que ningún modelo sabe algo que el precio no sepa. **Recomendación: no apostar.**
+- **Capa de decisión:** con la LSTM como modelo de decisión (la mejor en 2024/25), el umbral de 20% terminó la validación con una ganancia pequeña (ROI +1,5% en 370 apuestas), y la regla de la v1.0 indicó apostar. En la prueba, esas 310 apuestas perdieron 18,1% (IC 95%: −37,1% a +2,1%) y la banca con un cuarto de Kelly cayó de 100 a 42. En la v1.2 se adoptó una regla con respaldo teórico: se apuesta solo si el modelo pronostica mejor que el mercado (la condición de Kelly) y si la ganancia de validación pasa el Reality Check de White. Con esa regla, la recomendación es **no apostar**.
+- **Regla de apuesta (v1.2):** en un backtest de 2016/17 a 2024/25, la regla anterior apostó en 2 temporadas y perdió 225 unidades (ROI −19%); la nueva no apostó nunca. Ningún modelo pronosticó mejor que el mercado en ninguna temporada, y apostar siempre con el umbral elegido habría perdido en 8 de 9. Detalle y teoría: [`docs/regla_apuesta.md`](docs/regla_apuesta.md).
 - **H5 (CLV):** pendiente, porque requiere las cuotas de cierre.
 
 El resultado es coherente con la literatura: los modelos con datos públicos no le ganan al precio de las casas (Baboota y Kaur, 2019; Yeung et al., 2024). El aporte del proyecto es medir con rigor cuánto aporta cada pieza: el tiempo dentro del modelo mejora frente a los modelos estáticos; con más historia y un ensamble, la red alcanza a la regla estadística; y ningún modelo supera al mercado.
@@ -100,6 +101,7 @@ Cada fecha solo agrega una actualización de estados y una fila de variables por
 │   ├── elo.py  pi_ratings.py  dixon_coles.py  mercado.py  goles.py
 │   ├── poisson_dinamico.py  lstm_memoria.py  variables.py  random_forest.py
 │   ├── amplitud.py               # estudio de origen móvil y regla de decisión (v1.1)
+│   ├── regla_apuesta.py          # regla de apuesta con respaldo teórico y su backtest (v1.2)
 │   └── metricas.py  evaluacion.py  decision.py
 ├── app/app.py                    # app Streamlit
 ├── data/
@@ -109,7 +111,7 @@ Cada fecha solo agrega una actualización de estados y una fila de variables por
 │   └── predictor.duckdb          # base analítica versionada
 ├── modelos/                      # parámetros y pesos (LSTM, Poisson, Elo, Dixon–Coles, bosque)
 ├── reportes/                     # tablas de ajuste, ablación, importancia y resultados
-├── docs/                         # decisiones, literatura, amplitud y cumplimiento de objetivos
+├── docs/                         # decisiones, literatura, amplitud, regla de apuesta y cumplimiento de objetivos
 ├── tests/                        # pruebas con pytest
 └── run_pipeline.py               # ejecuta los notebooks en orden
 ```
@@ -123,7 +125,7 @@ streamlit run app/app.py        # app de demostración
 pytest                          # pruebas
 ```
 
-También se puede abrir cada notebook en Jupyter o VS Code y ejecutarlo en orden. El notebook 01 descarga la base cruda si no existe. Los estudios de origen móvil (notebooks 03 a 05) guardan sus resultados en la base y los reutilizan mientras su configuración no cambie; con `RECALCULAR = True` se repiten (el de la LSTM, 45 entrenamientos, toma unos 25 minutos más en CPU).
+También se puede abrir cada notebook en Jupyter o VS Code y ejecutarlo en orden. El notebook 01 descarga la base cruda si no existe. Los estudios de origen móvil (notebooks 03 a 05) y los pronósticos fuera de muestra de la capa de decisión (notebook 06) guardan sus resultados en la base y los reutilizan mientras su configuración no cambie; con `RECALCULAR = True` se repiten (en CPU, unos 25 minutos más el estudio de la LSTM y unos 17 los pronósticos fuera de muestra).
 
 **GPU (CUDA).** El notebook 04 usa la GPU automáticamente si PyTorch detecta una tarjeta NVIDIA (`torch.cuda.is_available()`). Sin GPU, el mismo código corre en CPU: una época toma unos 2 segundos. En Google Colab: *Entorno de ejecución → Cambiar tipo de entorno → GPU*, clonar el repositorio y ejecutar `python run_pipeline.py`.
 
@@ -147,7 +149,8 @@ También se puede abrir cada notebook en Jupyter o VS Code y ejecutarlo en orden
 | `variables` | Variables del Random Forest por partido |
 | `pronosticos` | Probabilidades de cada modelo por partido |
 | `metricas`, `pruebas_hipotesis`, `prueba_inclusion` | Evaluación |
-| `estudio_*` | Estudios de origen móvil de cada modelo: resumen por origen y pérdida por partido |
+| `estudio_*` | Estudios de origen móvil de cada modelo: resumen por origen y pérdida por partido; `estudio_*_oos` son los pronósticos fuera de muestra 2015/16–2024/25 |
+| `backtest_regla` | Backtest de las reglas de apuesta por temporada y procedimiento |
 | `apuestas`, `curva_banca`, `monitoreo`, `configuracion_decision` | Capa de decisión y monitoreo |
 
 ## Validación
@@ -176,7 +179,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | Cambios en la base de origen | Copia cruda con fecha y huella SHA-256; tabla procesada versionada |
 | Nombres de clubes inconsistentes y partidos faltantes | Tabla maestra y correcciones con fuente; validación de conteos |
 | Sobreajuste del backtest | Hiperparámetros, modelo y umbral fijados antes de 2025/26; prueba única |
-| Sobreajuste en la selección (elegir mirando una sola temporada) | Origen móvil con tres temporadas, regla declarada de antemano, varias semillas para la LSTM. El umbral de apuesta todavía se elige con una sola temporada: en la v1.1 eso produjo una recomendación de apostar que la prueba desmintió |
+| Sobreajuste en la selección (elegir mirando una sola temporada) | Origen móvil con tres temporadas, regla declarada de antemano, varias semillas para la LSTM. El umbral de apuesta se elige con una sola temporada, pero desde la v1.2 solo se apuesta si su ganancia pasa el Reality Check de White y el modelo pronostica mejor que el mercado |
 | Cambios de régimen (COVID, reglas) | Ventaja local dinámica; monitoreo con alerta |
 | Apuesta problemática | "No apostar" por defecto, un cuarto de Kelly con tope de 2%, aviso de juego responsable |
 | Marco legal en Chile | Herramienta de apoyo analítico, sin intermediar apuestas |
@@ -191,6 +194,7 @@ Cada pronóstico usa solo resultados de ventanas de decisión anteriores (vierne
 | v0.4 | 26/11/2026 | Se suma el Random Forest con extracción de características en paralelo y el entrenamiento de la LSTM con CUDA |
 | v1.0 | 02/12/2026 | Implementación completa: notebooks 01–06, base DuckDB, app Streamlit, pruebas. Calentamiento desde 2007/08 y amplitud hacia atrás elegida por validación. Decisiones de implementación D6, D7 y D12–D17 en `docs/decisiones.md` |
 | v1.1 | 02/12/2026 | Revisión de literatura dentro y fuera del fútbol; estudio de origen móvil con 3 a 10 temporadas y regla declarada de antemano; la LSTM pasa a 10 temporadas ponderadas y ensamble de 5 redes, el bosque a 10 temporadas; se prueban y descartan cinco mejoras; anexo de sobreajuste (notebook 07). Decisiones D18–D20 |
+| v1.2 | 02/12/2026 | Regla de apuesta con respaldo teórico (condición de Kelly y Reality Check de White), probada con un backtest de 2016/17 a 2024/25 con pronósticos fuera de muestra; se adopta porque la anterior perdió 225 unidades y la nueva no apuesta. Decisión D21 |
 
 El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisiones.md`](docs/decisiones.md). El cumplimiento de los objetivos del enunciado está en [`docs/cumplimiento_objetivos.md`](docs/cumplimiento_objetivos.md).
 
@@ -201,7 +205,7 @@ El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisi
 - **Sin valor de mercado:** los ascendidos parten de un valor estimado común, sin el ajuste por valor de Transfermarkt.
 - **Descanso:** solo cuenta partidos de liga, no copas.
 - **Prueba en vivo 2026/27:** para que sea válida, cada pronóstico debe registrarse con un commit antes de su fecha.
-- **Umbral de apuesta con una sola temporada:** la regla de la capa de decisión (apostar si algún umbral termina con ganancia en 2024/25) es laxa; en la v1.1 indicó apostar y la prueba perdió. Una regla más estricta, por ejemplo exigir que H4 muestre información propia o que el intervalo del ROI de validación excluya el cero, debería declararse antes de la temporada en vivo.
+- **Regla de apuesta de la v1.2:** se diseñó después de ver la prueba 2025/26, así que esa temporada ya no sirve para evaluarla; su respaldo es la teoría y el backtest 2016/17–2024/25, y su prueba limpia será la temporada en vivo 2026/27.
 - **Hiperparámetros del bosque:** se buscaron con ventanas de 5 temporadas y no se volvieron a buscar con 10.
 
 ## Referencias
@@ -226,5 +230,6 @@ El detalle de cada decisión, con alternativas y fuentes, está en [`docs/decisi
 - Wheatcroft, E. (2021). Evaluating probabilistic forecasts of football matches: the case against the ranked probability score. *Journal of Quantitative Analysis in Sports*.
 - Wooldridge, J. M. (2016). *Introductory Econometrics: A Modern Approach* (6.ª ed.). Cengage.
 - Referencias de la v1.1 (deriva de concepto, origen móvil, sobreajuste en la selección, modelos score-driven, Glicko, ensambles profundos, GRU-D, clasificación ordinal, pi-ratings, combinación de pronósticos): ver [`docs/literatura_mejoras.md`](docs/literatura_mejoras.md).
+- Referencias de la v1.2 (Kelly, Cover y Thomas, maldición del optimizador, Reality Check de White, Kelly con incertidumbre, eficiencia de los mercados de fútbol): ver [`docs/regla_apuesta.md`](docs/regla_apuesta.md).
 - Yeung, C., Bunker, R., Umemoto, R. y Fujii, K. (2024). Evaluating soccer match prediction models: a deep learning approach and feature optimization for gradient-boosted trees. *Machine Learning*, 113, 7541–7564.
 - Rodríguez Cartes, S. y Caro, J. C. (2026). Clases 4 a 9 y 11, Machine Learning y Business Intelligence, Universidad de Concepción.

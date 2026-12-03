@@ -46,8 +46,13 @@ banca = st.sidebar.number_input("Banca disponible (CLP)", min_value=0, value=100
 st.sidebar.caption(f"Modelo de decisión: {MODELOS.get(ELEGIDO, ELEGIDO)} · umbral de ventaja {UMBRAL:.0%} · "
                    "un cuarto de Kelly con tope de 2% de la banca.")
 if not APOSTAR:
-    st.sidebar.warning("La validación 2024/25 no mostró valor frente al mercado: la recomendación vigente es no apostar. "
-                       "La tabla muestra las ventajas solo como información.")
+    if conf.get("regla") == "R1":
+        st.sidebar.warning("La regla de apuesta exige que el modelo pronostique mejor que el mercado y que la ganancia de "
+                           "validación no se explique por haber elegido el mejor umbral (Reality Check). En 2024/25 no se "
+                           "cumple: la recomendación vigente es no apostar. La tabla muestra las ventajas solo como información.")
+    else:
+        st.sidebar.warning("La validación 2024/25 no mostró valor frente al mercado: la recomendación vigente es no apostar. "
+                           "La tabla muestra las ventajas solo como información.")
 st.sidebar.caption("Herramienta de apoyo analítico. No intermedia apuestas. Juego responsable; solo mayores de edad.")
 
 

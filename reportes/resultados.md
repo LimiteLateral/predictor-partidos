@@ -40,6 +40,15 @@ Modelo elegido en 2024/25 para la capa de decisión: **M1 LSTM**.
 | 2025/26 | M2 Poisson dinámico | -0.091 | 0.167 | 0.707 |
 | 2025/26 | M3 Random Forest | -0.219 | 0.131 | 0.953 |
 
+## Regla de apuesta (backtest 2016/17–2024/25, procedimiento de producción)
+
+| Regla | Temporadas que apuesta | Apuestas | Ganancia (unidades) | Crecimiento de la banca (log) |
+| --- | --- | --- | --- | --- |
+| R0 | 2 | 1186 | -225.3 | -4.287 |
+| R1 | 0 | 0 | +0.0 | +0.000 |
+
+Regla adoptada: **R1**. En 2024/25: A (modelo mejor que el mercado) p = 1.000; B (Reality Check) p = 0.709; R0 apostaría: sí; recomendación: no apostar.
+
 ## Capa de decisión
 
 Umbral elegido en 2024/25: 20% (banca final con Kelly en validación: 116.2).
